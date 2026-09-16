@@ -82,9 +82,8 @@ function render_hdq_field_personality_results($field)
                         echo '<div class="hdq_remove_outcome" title="Remove this outcome">x</div>';
                     }
                     ?>
-                    <label class="hd_input_label" for="hdq_result_<?php echo esc_attr($result["id"]); ?>"><span class="hd_required_icon"></span> <?php _e("Outcome title", "hd-quiz"); ?> <span class="hd_tooltip_item">?<span class="hd_tooltip">
-                                <div class="hd_tooltip_content">NOTE: If you rename this outcome, you will need to re-edit your questions to set the correct answer.</div>
-                            </span></span></label>
+                    <input type="hidden" class="hdq_outcome_id" value="<?php echo esc_attr($result["id"]); ?>" />
+                    <label class="hd_input_label" for="hdq_result_<?php echo esc_attr($result["id"]); ?>"><span class="hd_required_icon"></span> <?php _e("Outcome title", "hd-quiz"); ?></label>
                     <input type="text" data-type="text" data-required="required" class="hd_input hdq_outcome_label" id="hdq_result_<?php echo esc_attr($result["id"]); ?>" value="<?php echo esc_attr($result["label"]); ?>" placeholder="Result A" data-tab="Results" />
                     <?php wp_editor(stripslashes(urldecode($result["content"])), "hdq_result_content_" . $result["id"], array('textarea_name' => "hdq_result_content_" . $result["id"], 'editor_class' => "hd_input hd_editor_input", 'media_buttons' => true, 'textarea_rows' => 20, 'quicktags' => true, 'editor_height' => 240)); ?>
                 </div>
@@ -103,9 +102,17 @@ function sanitize_hdq_field_personality_results($value)
 
     $outcomes = array();
     foreach ($value as $outcome) {
+        // sanitize_key guarantees the id is safe to use as a DOM id, a wp_editor id,
+        // and as the "selected_<id>" suffix stored against each answer.
+        // Existing ids are already lowercase slugs, so this is a no-op on saved data.
+        $id = isset($outcome["id"]) ? sanitize_key($outcome["id"]) : "";
+        if ($id === "") {
+            continue; // an outcome without a stable id would orphan every answer weight
+        }
+
         $arr = array(
             "label" => sanitize_text_field($outcome["label"]),
-            "id" => sanitize_text_field($outcome["id"]),
+            "id" => $id,
             "content" => wp_kses_post($outcome["content"])
         );
         array_push($outcomes, $arr);

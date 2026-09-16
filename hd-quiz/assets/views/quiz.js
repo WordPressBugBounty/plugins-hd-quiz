@@ -3,8 +3,25 @@ import { self as fetcher } from "../fetcher.js";
 export const self = {
 	get: async function (action, d = null) {
 		console.log("getting the quiz ID " + d);
+		self.setHash(d);
 		let data = await self.getData(d);
 		await self.render(data);
+	},
+	// creating a quiz and deleting a question both call get() directly rather than
+	// through a hash change, so the address bar would still point at the previous
+	// view and a reload would land somewhere else. pushState rather than the hash
+	// setter, so this never re-triggers the router into a second fetch, and push
+	// rather than replace so Back still returns to where the user came from.
+	// When the router itself drives get() the hash already matches and this is a noop.
+	setHash: function (d) {
+		if (!d || !d[0]) {
+			return;
+		}
+		const paged = d[1] ? d[1] : 1;
+		const hash = paged > 1 ? `#/quiz/${d[0]}/${paged}` : `#/quiz/${d[0]}`;
+		if (window.location.hash !== hash) {
+			history.pushState(null, "", hash);
+		}
 	},
 	getData: async function (d) {
 		let paged = 1;
@@ -182,41 +199,58 @@ export const self = {
 				const items = document.getElementsByClassName("hdq_remove_outcome");
 				for (let i = 0; i < items.length; i++) {
 					items[i].addEventListener("click", function () {
+						if (!confirm("Remove this outcome? Any answer weights your questions have set against it will be lost.")) {
+							return;
+						}
 						this.parentElement.remove();
 					});
 				}
 			},
 		},
+		// Outcome ids are permanent. Each answer stores its weights under "selected_<id>",
+		// so regenerating an id orphans every weight pointing at it. Existing rows carry
+		// their saved id in a hidden input and reuse it verbatim; only brand new rows mint one.
+		newID: function (taken = []) {
+			let id = "";
+			do {
+				id = "outcome_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+			} while (taken.indexOf(id) !== -1);
+			return id;
+		},
 		validate: async function (field) {
 			await tinyMCE.triggerSave();
-			const id = field.getAttribute("id");
 			const data = [];
-
-			const labels = field.getElementsByClassName("hdq_outcome_label");
-			const contents = field.getElementsByClassName("hd_editor_input");
-			for (let i = 0; i < labels.length; i++) {
-				data.push({
-					label: labels[i].value,
-					id:
-						labels[i].value
-							.replace(/[`~!@#$%^&*()_|+\-=?;:'",.<>\{\}\[\]\\\/]/gi, "")
-							.replaceAll(" ", "_")
-							.toLowerCase() +
-						"" +
-						i, // replace special characters, and ensure unique
-					content: contents[i].value,
-				});
-			}
-
-			// make sure each label exists
+			const ids = [];
 			let valid = true;
-			for (let i = 0; i < data.length; i++) {
-				if (data[i].label == "") {
-					valid = false;
-					labels[i].classList.add("hd_error");
-				} else {
-					labels[i].classList.remove("hd_error");
+
+			const rows = field.getElementsByClassName("hd_input_item");
+			for (let i = 0; i < rows.length; i++) {
+				const label = rows[i].getElementsByClassName("hdq_outcome_label")[0];
+				const content = rows[i].getElementsByClassName("hd_editor_input")[0];
+				if (!label) {
+					continue;
 				}
+
+				const id_input = rows[i].getElementsByClassName("hdq_outcome_id")[0];
+				let id = id_input && id_input.value !== "" ? id_input.value : self.personality.newID(ids);
+				if (id_input) {
+					id_input.value = id;
+				}
+				ids.push(id);
+
+				// make sure each label exists
+				if (label.value == "") {
+					valid = false;
+					label.classList.add("hd_error");
+				} else {
+					label.classList.remove("hd_error");
+				}
+
+				data.push({
+					label: label.value,
+					id: id,
+					content: content ? content.value : "",
+				});
 			}
 
 			let v = {
@@ -227,36 +261,46 @@ export const self = {
 		},
 		create: function () {
 			self.personality.saved.hasAdded = true;
-			let countOutcomes = document.getElementById("personality_results").getElementsByClassName("hd_input_item").length;
-			countOutcomes = String.fromCharCode(countOutcomes + "A".charCodeAt(0));
+			const container = document.getElementById("personality_results");
+
+			// collect the ids already on the page so the new one cannot collide
+			const taken = [];
+			const existing = container.getElementsByClassName("hdq_outcome_id");
+			for (let i = 0; i < existing.length; i++) {
+				taken.push(existing[i].value);
+			}
+			const outcomeID = self.personality.newID(taken);
+
+			// label is just a friendly starting point, it has no bearing on the id
+			let outcomeLabel = container.getElementsByClassName("hd_input_item").length;
+			outcomeLabel = String.fromCharCode(outcomeLabel + "A".charCodeAt(0));
+
 			const html = `<div class="hd_input_item">
 	<div class="hdq_remove_outcome" title="Remove this outcome">x</div>
-	<label class="hd_input_label" for="hdq_result_${countOutcomes}"><span class="hd_required_icon"></span> Outcome title <span class="hd_tooltip_item">?<span class="hd_tooltip"><div class="hd_tooltip_content">NOTE: If you rename this outcome, you will need to re-edit your questions to set the correct answer.</div></span></span></label>
-	<input type="text" data-type="text" data-required="required" class="hd_input hdq_outcome_label" id="hdq_result_${countOutcomes}" value="Result ${countOutcomes}" placeholder="Result title..." data-tab="Results" />
+	<input type="hidden" class="hdq_outcome_id" value="${outcomeID}" />
+	<label class="hd_input_label" for="hdq_result_${outcomeID}"><span class="hd_required_icon"></span> Outcome title</label>
+	<input type="text" data-type="text" data-required="required" class="hd_input hdq_outcome_label" id="hdq_result_${outcomeID}" value="Result ${outcomeLabel}" placeholder="Result title..." data-tab="Results" />
 
-	<div id="wp-hdq_result_content_result_${countOutcomes}-wrap" class="wp-core-ui wp-editor-wrap tmce-active">
-		<link rel="stylesheet" id="dashicons-css" href="https://hdquiz.local/wp-includes/css/dashicons.min.css?ver=6.6.2" media="all" />
-		<link rel="stylesheet" id="editor-buttons-css" href="https://hdquiz.local/wp-includes/css/editor.min.css?ver=6.6.2" media="all" />
-		<div id="wp-hdq_result_content_result_${countOutcomes}-editor-tools" class="wp-editor-tools hide-if-no-js">
-			<div id="wp-hdq_result_content_result_${countOutcomes}-media-buttons" class="wp-media-buttons">
-				<button type="button" id="insert-media-button" class="button insert-media add_media" data-editor="hdq_result_content_result_${countOutcomes}"><span class="wp-media-buttons-icon"></span> Add Media</button>
+	<div id="wp-hdq_result_content_${outcomeID}-wrap" class="wp-core-ui wp-editor-wrap tmce-active">
+		<div id="wp-hdq_result_content_${outcomeID}-editor-tools" class="wp-editor-tools hide-if-no-js">
+			<div id="wp-hdq_result_content_${outcomeID}-media-buttons" class="wp-media-buttons">
+				<button type="button" id="insert-media-button" class="button insert-media add_media" data-editor="hdq_result_content_${outcomeID}"><span class="wp-media-buttons-icon"></span> Add Media</button>
 			</div>
 			<div class="wp-editor-tabs">
-				<button type="button" id="hdq_result_content_result_${countOutcomes}-tmce" class="wp-switch-editor switch-tmce" data-wp-editor-id="hdq_result_content_result_${countOutcomes}">Visual</button>
-				<button type="button" id="hdq_result_content_result_${countOutcomes}-html" class="wp-switch-editor switch-html" data-wp-editor-id="hdq_result_content_result_${countOutcomes}">Text</button>
+				<button type="button" id="hdq_result_content_${outcomeID}-tmce" class="wp-switch-editor switch-tmce" data-wp-editor-id="hdq_result_content_${outcomeID}">Visual</button>
+				<button type="button" id="hdq_result_content_${outcomeID}-html" class="wp-switch-editor switch-html" data-wp-editor-id="hdq_result_content_${outcomeID}">Text</button>
 			</div>
 		</div>
-		<div id="wp-hdq_result_content_result_${countOutcomes}-editor-container" class="wp-editor-container">
-			<div id="qt_hdq_result_content_result_${countOutcomes}_toolbar" class="quicktags-toolbar hide-if-no-js"></div>
+		<div id="wp-hdq_result_content_${outcomeID}-editor-container" class="wp-editor-container">
+			<div id="qt_hdq_result_content_${outcomeID}_toolbar" class="quicktags-toolbar hide-if-no-js"></div>
 			<textarea
 				class="hd_input hd_editor_input wp-editor-area"
 				style="height: 240px"
 				autocomplete="off"
 				cols="40"
-				name="hdq_result_content_result_${countOutcomes}"
-				id="hdq_result_content_result_${countOutcomes}"
+				name="hdq_result_content_${outcomeID}"
+				id="hdq_result_content_${outcomeID}"
 				data-type="editor"
-				data-lt-tmp-id="lt-8142"
 				spellcheck="false"
 				data-gramm="false"></textarea>
 		</div>

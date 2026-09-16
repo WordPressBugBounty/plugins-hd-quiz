@@ -235,6 +235,13 @@
 	color: #000;
 }
 
+.hdq_orphan_notice {
+	background-color: #fff4f4;
+	border-left: 4px solid #ff6666;
+	padding: 10px 14px;
+	margin: 0 0 1rem 0;
+}
+
 .hdq_button_warning .dashicons {
 	line-height: 1;
 	font-size: 18px;

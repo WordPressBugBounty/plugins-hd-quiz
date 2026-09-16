@@ -158,11 +158,17 @@ class _hdq_csv_import_tool
         $hdq_upload_dir = $upload_dir['basedir'] . '/hd-quiz/';
         wp_mkdir_p($hdq_upload_dir);
 
-        if (!move_uploaded_file($this->csv['tmp_name'], $hdq_upload_dir . sanitize_text_field($this->csv['name']))) {
+        // sanitize_file_name, not sanitize_text_field: only the former strips the
+        // directory separators that would let a crafted upload name escape the
+        // uploads folder. Resolving the name once also keeps the file we write
+        // and the file we read back below from drifting apart.
+        $filename = sanitize_file_name($this->csv['name']);
+
+        if (!move_uploaded_file($this->csv['tmp_name'], $hdq_upload_dir . $filename)) {
             $this->status["message"] = 'Error uploading file - check destination is writeable => <code>' . esc_attr($hdq_upload_dir) . '</code>';
             $this->log();
         }
-        $this->csv = $hdq_upload_dir . sanitize_file_name($this->csv['name']);
+        $this->csv = $hdq_upload_dir . $filename;
     }
 
     private function validateFileType()

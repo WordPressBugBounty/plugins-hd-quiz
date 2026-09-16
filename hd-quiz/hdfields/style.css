@@ -156,7 +156,11 @@
 	border-width: 1px;
 }
 
+/* the 100% is the width of the container, not the width of the container plus
+-- our own padding and border, so it has to be measured that way rather than
+-- trusting the theme to have set it globally */
 .hd_input {
+	box-sizing: border-box;
 	transition: all 350ms;
 	width: 100%;
 	padding: 0.6em;
@@ -205,6 +209,16 @@
 	box-shadow: 0 0 0 1px #2271b1;
 }
 
+/* the switch is drawn in ems off a pinned 22px font-size, so it has to own its
+-- box model too: a theme's global `* { box-sizing: border-box }` would otherwise
+-- pull the knob's border inward, shrink it by 4px and leave it riding the top of
+-- the track */
+.hd_options_check .hd_toggle,
+.hd_options_check .hd_toggle::before,
+.hd_options_check .hd_toggle::after {
+	box-sizing: border-box;
+}
+
 .hd_options_check .hd_toggle {
 	width: 2em;
 	height: 1em;
@@ -212,7 +226,10 @@
 	cursor: pointer;
 	display: block !important;
 	font-size: 22px !important;
+	line-height: 1;
 	margin: 0;
+	padding: 0;
+	border: 0;
 }
 
 .hd_aria_label {
@@ -393,9 +410,16 @@
 	display: block;
 }
 
+/* Gallery columns
+-- the count comes from the width there is rather than a fixed two. auto-fill
+-- and not auto-fit, so a gallery holding one image keeps it a column wide
+-- instead of stretching it across the whole row, and the min() stops the
+-- track overflowing a container narrower than itself, a gallery sitting in a
+-- repeater row or a 1-1-1-1 column say
+------------------------------------------------------- */
 .hd_gallery_content {
 	display: grid;
-	grid-template-columns: minmax(10px, 1fr) minmax(10px, 1fr);
+	grid-template-columns: repeat(auto-fill, minmax(min(12rem, 100%), 1fr));
 	gap: 1rem;
 	margin-top: 1rem;
 }
@@ -419,7 +443,8 @@
 	position: absolute;
 	width: 100%;
 	height: 100%;
-	left: 0.1em;
+	left: 0;
+	top: 0;
 	transition: background 0.1s ease;
 	background: #f25f5c;
 	border-radius: 50px;
@@ -429,10 +454,12 @@
 .hd_input_radio .hd_options_check .hd_toggle:after {
 	content: "";
 	position: absolute;
-	width: calc(1em - 4px);
-	height: calc(1em - 4px);
+	width: 1em;
+	height: 1em;
 	border-radius: 50px;
 	left: 0;
+	top: 50%;
+	transform: translateY(-50%);
 	transition: all 0.2s ease;
 	box-shadow: 0 0 1px 1px rgb(0 0 0 / 50%);
 	background: #efefef;
@@ -446,17 +473,19 @@
 }
 
 .hd_input_radio .hd_options_check input[type="checkbox"]:checked + .hd_toggle:after {
-	left: 1.1em;
+	left: 1em;
 	background: #efefef;
 }
 
-/* Checkbox */
+/* Checkbox
+-- a squared knob riding a thin bar. Deliberately not the pill below: a
+-- checkbox answers "which of these", a toggle answers "is this on" */
 .hd_input_checkbox .hd_options_check .hd_toggle:before {
 	content: "";
 	position: absolute;
 	width: 2em;
 	height: 0.5em;
-	left: 0.1em;
+	left: 0;
 	top: 0.25em;
 	transition: background 0.1s ease;
 	background: #f25f5c;
@@ -467,10 +496,12 @@
 .hd_input_checkbox .hd_options_check .hd_toggle:after {
 	content: "";
 	position: absolute;
-	width: calc(1em - 4px);
-	height: calc(1em - 4px);
+	width: 1em;
+	height: 1em;
 	border-radius: 0px;
 	left: 0;
+	top: 50%;
+	transform: translateY(-50%);
 	transition: all 0.2s ease;
 	box-shadow: 0 0 1px 1px rgb(0 0 0 / 50%);
 	background: #efefef;
@@ -484,9 +515,65 @@
 }
 
 .hd_input_checkbox .hd_options_check input[type="checkbox"]:checked + .hd_toggle:after {
-	animation: hdq_switch-on 0.2s ease-out;
-	left: 1.1em;
+	left: 1em;
 	background: #efefef;
+}
+
+/* Toggle
+-- a pill switch: the track runs the full height of the control and is fully
+-- rounded, and the knob is a circle inset evenly on all four sides. Same 2em
+-- by 1em footprint as the checkbox above, so nothing reflows */
+.hd_input_toggle .hd_options_check .hd_toggle:before {
+	content: "";
+	position: absolute;
+	width: 100%;
+	height: 100%;
+	left: 0;
+	top: 0;
+	transition: background 0.15s ease;
+	background: #f25f5c;
+	border-radius: 50px;
+	box-shadow: inset 0px 1px 2px rgb(0 0 0 / 20%);
+}
+
+.hd_input_toggle .hd_options_check .hd_toggle:after {
+	content: "";
+	position: absolute;
+	width: calc(1em - 6px);
+	height: calc(1em - 6px);
+	border-radius: 50%;
+	left: 3px;
+	top: 3px;
+	transition: left 0.2s ease;
+	box-shadow: 0 1px 2px rgb(0 0 0 / 35%);
+	background: #fff;
+	z-index: 2;
+	border: none;
+}
+
+.hd_input_toggle .hd_options_check input[type="checkbox"]:checked + .hd_toggle:before {
+	background: #70c1b3;
+	box-shadow: inset 0px 1px 2px rgb(84 152 140 / 45%);
+}
+
+.hd_input_toggle .hd_options_check input[type="checkbox"]:checked + .hd_toggle:after {
+	left: calc(1em + 3px);
+	background: #fff;
+}
+
+/* the disabled component lands on the wrapper, not the input, so the greying
+-- and the click block both have to hang off the wrapper attribute */
+.hd_input_toggle[disabled] {
+	pointer-events: none;
+}
+
+.hd_input_toggle[disabled] .hd_options_check .hd_toggle:before {
+	background: #999;
+	box-shadow: none;
+}
+
+.hd_input_toggle[disabled] .hd_options_check .hd_toggle {
+	cursor: default;
 }
 
 /* Image Toggles */
@@ -523,6 +610,16 @@
 
 .hd_image_toggle_content.active {
 	display: block;
+}
+
+/* Which panel is which
+-- only printed when more than one tile can be open at a time */
+.hd_image_toggle_title {
+	display: block;
+	font-weight: 600;
+	margin-bottom: 0.5em;
+	padding-bottom: 0.5em;
+	border-bottom: 1px solid #eee;
 }
 
 .hd_image_toggle_content .hd_input_item {
@@ -617,6 +714,10 @@
 
 .hd_cols_1-1-1 {
 	grid-template-columns: minmax(10px, 1fr) minmax(10px, 1fr) minmax(10px, 1fr);
+}
+
+.hd_cols_1-1-1-1 {
+	grid-template-columns: minmax(10px, 1fr) minmax(10px, 1fr) minmax(10px, 1fr) minmax(10px, 1fr);
 }
 
 /* Tabs */
@@ -729,6 +830,25 @@
 }
 
 /* Error notice logs */
+/* Saved confirmation
+-- the save button reports back in place for two seconds. Scoped through the id
+-- so it wins against a host's own primary button colour without !important,
+-- and deliberately a deeper, more saturated green than the darkseagreen a
+-- resting HD Quiz save button already wears, or the change would not read */
+#hd_save.hd_saved {
+	background: #2e7d52;
+	background-color: #2e7d52;
+	border-color: #2e7d52;
+	color: #fff;
+	cursor: default;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	#hd_save.hd_saved {
+		transition: background-color 150ms ease-in;
+	}
+}
+
 #hdfields_error_log {
 	opacity: 0;
 	padding: 1rem;
@@ -776,4 +896,317 @@
 	.hd_cols.hd_cols_fit {
 		grid-template-columns: 1fr;
 	}
+}
+
+/* Conditional logic */
+.hd_hidden {
+	display: none !important;
+}
+
+/* Validation */
+.hd_error.hd_input_checkbox,
+.hd_error.hd_input_toggle,
+.hd_error.hd_image_toggle,
+.hd_error.hd_repeater,
+.hd_error.hd_search_list_wrapper {
+	border-style: solid;
+	border-width: 1px;
+	border-radius: 0.2em;
+}
+
+/* Divider with a label */
+.hd_divider {
+	display: flex;
+	align-items: center;
+	gap: 1em;
+	margin: 1.5em 0;
+	font-size: 0.8em;
+	color: #999;
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+}
+
+.hd_divider:before,
+.hd_divider:after {
+	content: "";
+	flex: 1;
+	border-top: 1px solid #ddd;
+}
+
+/* Colour picker
+-- the native input sits under the swatch so the swatch can open it */
+.hd_colour_select {
+	cursor: pointer;
+	position: relative;
+	overflow: hidden;
+}
+
+.hd_colour_picker {
+	position: absolute;
+	left: 0;
+	bottom: 0;
+	width: 1px;
+	height: 1px;
+	opacity: 0;
+	border: none;
+	padding: 0;
+}
+
+/* Password */
+.hd_password_reveal {
+	cursor: pointer;
+	border: 1px solid #999;
+	border-left: none;
+	background: #181818;
+	line-height: 1;
+}
+
+/* Range */
+.hd_range {
+	display: flex;
+	align-items: center;
+	gap: 1em;
+	width: 100%;
+}
+
+.hd_input_range {
+	flex: 1;
+	margin: 0;
+}
+
+.hd_range_output {
+	font-size: 0.8em;
+	min-width: 3em;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+/* Button group
+-- a radio group drawn as a segmented control */
+.hd_button_group {
+	display: inline-flex;
+	flex-wrap: wrap;
+	border: 1px solid #ddd;
+	border-radius: 0.2em;
+	overflow: hidden;
+}
+
+.hd_button_group .hd_input_row {
+	padding: 0;
+	border-right: 1px solid #ddd;
+}
+
+.hd_button_group .hd_input_row:last-child {
+	border-right: none;
+}
+
+.hd_button_group .hd_options_check {
+	display: none;
+}
+
+.hd_button_group .hd_label_input {
+	margin: 0;
+	padding: 0.6em 1.2em;
+	transition: all 250ms;
+}
+
+.hd_button_group .hd_input_row[aria-checked="true"] .hd_label_input {
+	background: #181818;
+	color: #fff;
+}
+
+.hd_button_group .hd_option_description {
+	display: none;
+}
+
+/* Repeater */
+.hd_repeater_rows {
+	display: grid;
+	gap: 1em;
+	margin-bottom: 1em;
+}
+
+.hd_repeater_row {
+	display: grid;
+	gap: 1em;
+	align-items: start;
+	padding: 1em;
+	border: 1px solid #ddd;
+	border-radius: 0.2em;
+}
+
+.hd_repeater_row_header {
+	display: grid;
+	grid-template-columns: max-content max-content 1fr max-content;
+	gap: 0.6em;
+	align-items: center;
+}
+
+/* Drag handle
+-- six dots, drawn as two dotted rules one above the other */
+.hd_repeater_handle {
+	cursor: grab;
+	user-select: none;
+	width: 0.8em;
+	height: 1.4em;
+	background-image: radial-gradient(currentColor 1px, transparent 1px), radial-gradient(currentColor 1px, transparent 1px);
+	background-size: 0.4em 0.4em;
+	background-position:
+		0 0.3em,
+		0.4em 0.3em;
+	background-repeat: repeat-y;
+	opacity: 0.4;
+}
+
+.hd_repeater_handle:hover {
+	opacity: 1;
+}
+
+.hd_repeater_row[draggable="true"] .hd_repeater_handle {
+	cursor: grabbing;
+}
+
+.hd_repeater_row_title {
+	cursor: pointer;
+	font-size: 0.9em;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.hd_repeater_row_fields > .hd_input_item:first-child {
+	margin-top: 0;
+}
+
+/* Collapsed rows
+-- a chevron drawn from two borders, pointing down when the row is open */
+.hd_repeater_row_collapsed .hd_repeater_row_fields {
+	display: none;
+}
+
+.hd_repeater_toggle {
+	cursor: pointer;
+	position: relative;
+	width: 1.4em;
+	height: 1.4em;
+	padding: 0;
+	border: none;
+	border-radius: 0.2em;
+	background: transparent;
+	color: inherit;
+}
+
+.hd_repeater_toggle::before {
+	content: "";
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: 0.4em;
+	height: 0.4em;
+	border-right: 2px solid currentColor;
+	border-bottom: 2px solid currentColor;
+	transform: translate(-50%, -70%) rotate(45deg);
+	transition: transform 250ms;
+}
+
+.hd_repeater_row_collapsed .hd_repeater_toggle::before {
+	transform: translate(-60%, -50%) rotate(-45deg);
+}
+
+.hd_repeater_toggle:hover {
+	background: #eee;
+}
+
+.hd_repeater_remove,
+.hd_repeater_add {
+	cursor: pointer;
+	border: 1px solid #ddd;
+	border-radius: 0.2em;
+	background: transparent;
+	padding: 0.4em 0.8em;
+	line-height: 1;
+	font-size: 0.8em;
+	transition: all 250ms;
+}
+
+.hd_repeater_remove:hover:not(:disabled) {
+	border-color: #f25f5c;
+	color: #f25f5c;
+}
+
+.hd_repeater_add:hover:not(:disabled) {
+	border-color: #181818;
+}
+
+.hd_repeater_remove:disabled,
+.hd_repeater_add:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+
+/* Code editor */
+.hd_code {
+	font-family: monospace;
+}
+
+.hd_input_item .CodeMirror {
+	border: 1px solid #ddd;
+	border-radius: 0.2em;
+	height: auto;
+	min-height: 240px;
+}
+
+/* Meta boxes
+-- The edit screen is a much tighter space than a settings page, and it brings
+-- its own type scale with it. Everything here is scoped to .hd_meta, which
+-- _hd_meta::render() puts on the wrapper alongside .hd_main */
+.hd_main.hd_meta,
+.hd_main.hd_meta * {
+	font-size: 13px;
+}
+
+.hd_main.hd_meta {
+	max-width: none;
+	color: inherit;
+	font-family: inherit;
+}
+
+.hd_main.hd_meta .hd_input_label {
+	font-size: 13px;
+	margin-bottom: 4px;
+}
+
+.hd_main.hd_meta .hd_input_item {
+	margin-bottom: 0.8em;
+}
+
+.hd_main.hd_meta .hd_input {
+	width: 100%;
+	padding: 0.4em 0.6em;
+	line-height: 1.4;
+	background-color: #fff;
+}
+
+.hd_main.hd_meta .hd_tab_content {
+	background-color: transparent;
+	padding: 0;
+}
+
+/* the meta box already carries a heading, so the tab repeats it */
+.hd_main.hd_meta .hd_tab_heading {
+	display: none;
+}
+
+.hd_main.hd_meta .hd_content_tabs {
+	margin: 0;
+}
+
+/* a term screen is a form-table, so the row has to be given the width back */
+.form-table .hd_meta_field > td {
+	padding-left: 0;
+}
+
+.hd_meta_title {
+	font-size: 1.3em;
+	margin: 0 0 0.5em 0;
 }

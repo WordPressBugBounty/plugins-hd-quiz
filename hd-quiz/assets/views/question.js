@@ -45,12 +45,8 @@ export const self = {
 				question_id: parseInt(el.getAttribute("data-id")),
 			};
 			let res = await fetcher("hdq_delete_question", data);
+			// quiz.get() now writes the history entry itself
 			HDQ.router.views.quiz.get(res.action.data, res.action.data2);
-
-			let state = {
-				quiz_id: res.action.data2,
-			};
-			history.pushState(state, "");
 		}
 	},
 	update: function (question_id) {
@@ -80,7 +76,9 @@ export const self = {
 				return;
 			}
 
-			document.getElementById("weighted0").addEventListener("change", async function () {
+			// HDFields renders a toggle as a checkbox inside a wrapper carrying the
+			// field id. Read it by class, the input's own id is generated
+			document.querySelector("#weighted .hd_toggle_input").addEventListener("change", async function () {
 				let event = new Event("change");
 				questionTypeEl.dispatchEvent(event);
 			});
@@ -112,7 +110,7 @@ export const self = {
 
 			let data = {
 				question_type: type,
-				weighted: document.getElementById("weighted0").checked,
+				weighted: document.querySelector("#weighted .hd_toggle_input").checked,
 				question_id: self.answers.data.question_id,
 				quiz_id: self.answers.data.quiz_id,
 			};

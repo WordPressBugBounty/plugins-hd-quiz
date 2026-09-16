@@ -22,7 +22,25 @@ export const self = async function (action = "", data = {}) {
 		credentials: "same-origin",
 		body: formdata,
 	});
-	res = await res.json();
+
+	// a PHP notice, warning or fatal lands in the body ahead of the JSON, so
+	// parsing throws. Unhandled, that leaves the loading spinner turning forever
+	// with nothing to go on, so report it and hand back renderable markup.
+	const body = await res.text();
+	try {
+		res = JSON.parse(body);
+	} catch (e) {
+		console.error("HD Quiz: the server did not return JSON for action " + action);
+		console.error(body);
+		const loader = document.getElementById("hdq_loading");
+		if (loader) {
+			loader.classList.remove("active");
+		}
+		return {
+			status: "fail",
+			html: `<p id = "hdq_about">HD Quiz could not load this view because the server returned an unexpected response. Check the browser console and your PHP error log for the underlying error.</p>`,
+		};
+	}
 	return res;
 
 	async function createUrl(action, data) {

@@ -5,7 +5,7 @@ $answers = $question["question_answers"];
 echo '<div class = "hdq_answers">';
 foreach ($answers as $k => $answer) {
     $selected = 0;
-    if (!HDQ_SECURE_ANSWERS) {
+    if (!hdq_secure_answers()) {
         if ($answer["selected"] === "yes") {
             $selected = 1;
         } else {

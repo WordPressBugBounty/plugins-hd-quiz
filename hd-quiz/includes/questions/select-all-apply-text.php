@@ -8,7 +8,7 @@ echo '<div class = "hdq_answers">';
 echo '<p>' . $hint_text . '</p>';
 foreach ($answers as $k => $answer) {
     $selected = 0;
-    if (!HDQ_SECURE_ANSWERS) {
+    if (!hdq_secure_answers()) {
         if ($answer["selected"] === "yes") {
             $selected = 1;
         }

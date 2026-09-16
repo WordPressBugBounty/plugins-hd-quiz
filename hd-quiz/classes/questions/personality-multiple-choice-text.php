@@ -18,17 +18,20 @@ class _hdq_question_personality_multiple_choice_text
     {
         ob_start();
         $width = 30;
+        $heading = "Outcome";
         if ($this->weighted) {
             $width = 80;
+            $heading = "Points per outcome";
             echo '<p><strong>NOTE:</strong> Weighted answers is a brand new feature. If you have issues, please let me know at the <a href = "https://hdplugins.com/forum/feedback/" target = "_blank">feedback forum</a>.</p>';
         }
+        $this->print_orphan_notice();
 ?>
         <table id="hdq_answers_table" class="hdq_table hdq_answers_type_multiple_choice_image">
             <thead class="hdq_answer_row_header">
                 <tr>
                     <th width="1">#</th>
                     <th>Answer<span class="hd_tooltip_item">?<span class="hd_tooltip"><span class="hd_tooltip_content">You can use basic HTML tags or even shortcodes to help with formatting.</span></span></span></th>
-                    <th width="<?php echo $width; ?>" class="hdq_answer_selected">Correct</th>
+                    <th width="<?php echo $width; ?>" class="hdq_answer_selected"><?php echo esc_html($heading); ?></th>
                 </tr>
             </thead>
             <tbody>
@@ -37,6 +40,40 @@ class _hdq_question_personality_multiple_choice_text
         </table>
         <?php
         return ob_get_clean();
+    }
+
+    // Warn if this question still holds weights for an outcome the quiz no longer has.
+    // Older versions of HD Quiz regenerated outcome IDs on every save, which could
+    // leave these behind. Purely informational - no saved data is touched.
+    private function print_orphan_notice()
+    {
+        $known = array();
+        foreach ($this->quiz["personality_results"] as $outcome) {
+            $known[] = "selected_" . $outcome["id"];
+        }
+
+        $orphans = array();
+        foreach ($this->answers as $answer) {
+            if (!is_array($answer)) {
+                continue;
+            }
+            foreach ($answer as $k => $v) {
+                if ($k === "selected" || !str_contains($k, "selected")) {
+                    continue;
+                }
+                if (!in_array($k, $known, true) && !in_array($k, $orphans, true)) {
+                    $orphans[] = $k;
+                }
+            }
+        }
+
+        if (empty($orphans)) {
+            return;
+        }
+        echo '<p class="hdq_orphan_notice"><strong>' . esc_html__("Heads up:", "hd-quiz") . '</strong> ' . sprintf(
+            esc_html__("this question has saved answer values for %d outcome(s) that no longer exist on this quiz. They are ignored when scoring. Re-check the values below, then save this question to clear them.", "hd-quiz"),
+            count($orphans)
+        ) . '</p>';
     }
 
     private function print_answers()
@@ -79,8 +116,9 @@ class _hdq_question_personality_multiple_choice_text
         ?>
             <div class="hdq_answer_item">
                 <div data-type="integer" data-required="" class="hd_input_integer hdq_answer_input" data-tab="Main">
+                    <label class="hd_input_label" for="hdq_weight_<?php echo $i . '_' . esc_attr($outcome["id"]); ?>"><?php echo esc_html($outcome["label"]); ?></label>
                     <div class="hd_input_row">
-                        <input type="number" data-answer-type="selected_<?php echo esc_attr($outcome["id"]); ?>" data-type="integer" minlength="1" maxlength="10" data-required="" class="hderp hd_input hdq_answer_item_input" id="" value="<?php echo esc_attr($value); ?>">
+                        <input type="number" step="1" data-answer-type="selected_<?php echo esc_attr($outcome["id"]); ?>" data-type="integer" data-required="" class="hderp hd_input hdq_answer_item_input" id="hdq_weight_<?php echo $i . '_' . esc_attr($outcome["id"]); ?>" value="<?php echo esc_attr($value); ?>">
                     </div>
                 </div>
             </div>

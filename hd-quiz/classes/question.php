@@ -100,27 +100,22 @@ class _hdq_question
                 "column_type": "1-1-1",
                 "type": "column",
                 "children": [
-                    { "id": "question_type", "label": "Question type", "required": "true", "default": "", "tooltip": "", "description": "", "placeholder": "", "prefix": "", "postfix": "", "options": ' . $question_types . ', "type": "select" },
+                    { "id": "question_type", "label": "Question type", "required": "true", "default": "", "options": ' . $question_types . ', "type": "select" },
                     {
 						"id": "paginate",
 						"label": "Paginate",
-						"required": "",
-						"default": "",
+						"placeholder": { "on": "Enabled", "off": "Disabled" },
+						"default": false,
 						"tooltip": "Start a new page with this question. User will need to select \"next\" to see this question or ones below it",
-						"placeholder": "",
-						"options": [{ "label": "Yes", "value": "yes" }],
-						"type": "radio"
+						"type": "toggle"
 					},
                     {
 						"id": "weighted",
 						"label": "Weighted answers",
-						"required": "",
-						"default": "",
-						"tooltip": "",
+						"placeholder": { "on": "Enabled", "off": "Disabled" },
+						"default": false,
 						"tooltip": "If enabled, each answer can be given its own value - even negative points. Not all question types are compatible with this feature.",
-						"placeholder": "",
-						"options": [{ "label": "Yes", "value": "yes" }],
-						"type": "radio"
+						"type": "toggle"
 					}
                 ]
             },			
@@ -140,16 +135,11 @@ class _hdq_question
 					{
 						"id": "tooltip",
 						"label": "Tooltip",
-						"required": "",
 						"default": "",
-						"placeholder": "",
-						"description": "",
 						"tooltip": "This popup is an example of a tooltip. You can use these to add additional context or information to your questions.",
-						"prefix": "",
-						"postfix": "",
 						"type": "text"
 					},
-					{ "id": "featured_image", "label": "Question featured image", "required": "", "default": "", "tooltip": "", "description": "", "type": "image" }
+					{ "id": "featured_image", "label": "Question featured image", "default": "", "accepts": "image", "type": "image" }
 				]
 			},
 			{
@@ -161,8 +151,6 @@ class _hdq_question
 						"label": "Extra content",
 						"media": "yes",
 						"default": "",
-						"required": "",
-						"tooltip": "",
 						"description": "This content will only appear if the user gets the question wrong. You can force this to appear even if the user is correct in the quiz settings.",
 						"type": "editor"
 					},
@@ -171,7 +159,6 @@ class _hdq_question
 						"label": "Before question content",
 						"media": "yes",
 						"default": "",
-						"required": "",
 						"tooltip": "Please note that how your media looks and behaves can be modified by your theme or another plugin. Because of this, I cannot offer full support for this feature.",
 						"description": "This content will appear before the question title, and after the featured image. It is a great place to add audio or video to your question.",
 						"type": "editor"
@@ -183,6 +170,9 @@ class _hdq_question
 ]
 ';
         $data = json_decode($fields, true);
+        if ($data === null) {
+            $data = json_decode('[{"label": "Error", "id": "Error", "children": [{"type": "content", "content": "There was an issue decoding the JSON string for the question fields."}]}]', true);
+        }
 
         $fields = array();
         foreach ($data as $k => $tab) {
@@ -198,6 +188,21 @@ class _hdq_question
     {
         $question_type = sanitize_text_field($question_type);
         $this->weighted = $weighted;
+
+        // only allow dispatch to registered question types
+        $allowed = array();
+        foreach ($this->question_types as $group) {
+            foreach ($group as $type) {
+                if (isset($type["value"])) {
+                    $allowed[] = $type["value"];
+                }
+            }
+        }
+
+        if (!in_array($question_type, $allowed, true)) {
+            echo '{"status": "fail", "message": "No render found for this question type: ' . esc_attr($question_type) . '"}';
+            return;
+        }
 
         if (method_exists($this, $question_type)) {
             $this->$question_type($this->data["question_answers"]);
@@ -243,7 +248,9 @@ class _hdq_question
 
     private function validateAccess()
     {
-        if (!current_user_can("publish_posts")) {
+        // Editors and Admins (edit_others_posts) may access all quizzes.
+        // Authors (publish_posts only) must own the quiz.
+        if (!current_user_can("edit_others_posts")) {
             // must be author. make sure Ids match
             $author_id = intval(get_term_meta($this->quiz_id, "hdq_author_id", true));
             $user_id = get_current_user_id();
@@ -280,6 +287,7 @@ class _hdq_question
         $data = $fields->get_values($flat);
 
         if ($flat) {
+            $data = hdq_toggles_to_yes($data, $this->fields);
             $data["question_title"] = $title;
         } else {
             $data["question_title"]["value"] = $title;

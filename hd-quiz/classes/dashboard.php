@@ -71,19 +71,20 @@ class _hdq_dashboard
         $html = '<div id="hdq_list_quizzes">';
         if (!empty($quizzes) && !is_wp_error($quizzes)) {
             foreach ($quizzes as $quiz) {
-                // if author mode is active, only show quizzes belonging to current author (or admins access all)
+                // if author mode is active, only show quizzes belonging to current author
+                // (Editors/Admins with edit_others_posts can access all)
                 $quiz_type = sanitize_text_field(get_term_meta($quiz->term_id, "hdq_quiz_type", true));
                 $author_id = intval(get_term_meta($quiz->term_id, "hdq_author_id", true));
-                if ($this->settings["allow_authors_access"] === "yes" && $author_id !== $user_id && !current_user_can('publish_posts')) {
+                if ($this->settings["allow_authors_access"] === "yes" && $author_id !== $user_id && !current_user_can('edit_others_posts')) {
                     continue;
                 }
 
                 // show quiz item
                 $html .= '<a href = "' . $hdq_admin_url . '#/quiz/' . esc_attr($quiz->term_id) . '" class="hdq_quiz_item hdq_quiz_term hd_kb" tabindex = "0">';
                 if ($quiz_type === "personality") {
-                    $html .= '<span class="dashicons dashicons-networking" title = "General / Scored quiz"></span>';
+                    $html .= '<span class="dashicons dashicons-networking" title = "Personality type quiz"></span>';
                 } else {
-                    $html .= '<span class="dashicons dashicons-welcome-learn-more" title = "Personality type quiz"></span>';
+                    $html .= '<span class="dashicons dashicons-welcome-learn-more" title = "General / Scored quiz"></span>';
                 }
                 $html .= $quiz->name;
                 $html .= '<code>[HDquiz quiz = "' . esc_attr($quiz->term_id) . '"]</code>';
@@ -112,6 +113,16 @@ class _hdq_dashboard
 
     public function display()
     {
+        // This lists every quiz on the site, so it needs the same gate the quiz
+        // and question views use. The handler's nonce only shows the request came
+        // from an HD Quiz admin page, not that this user is allowed to see it.
+        if (!hdq_user_permission($this->settings)) {
+            $res = new stdClass();
+            $res->status = "fail";
+            $res->message = "Permission denied";
+            return $res;
+        }
+
         $data = array(); // display only, no data to read
         $fields = new hdquiz\_hd_fields($this->fields, $data);
         $fields = $fields->display();

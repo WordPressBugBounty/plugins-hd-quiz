@@ -11,6 +11,17 @@ const HDQ = {
 			total: 0,
 		};
 
+		// submitAction() sends this along for addon hooks, so the nonce is always
+		// worth fetching. Only secure mode can consume it straight away though -
+		// with immediate marking, the first answer click can land before the
+		// request resolves - so that is the only case worth blocking init() for.
+		// Fetched here, ahead of the listeners below, so nothing can fire early.
+		if (HDQ.VARS.settings.secure_mode === "yes") {
+			await HDQ.nonce();
+		} else {
+			HDQ.nonce();
+		}
+
 		let init_actions = HDQ.VARS.hdq_init;
 		if (typeof init_actions != "undefined" && init_actions != null) {
 			for (let i = 0; i < init_actions.length; i++) {
@@ -35,19 +46,23 @@ const HDQ = {
 		HDQ.paginate.init();
 		HDQ.timer.init();
 		HDQ.kb();
-
-		HDQ.nonce();
 	},
 	nonce: async function () {
-		const nonce = await fetch(HDQ.VARS.quiz.ajax_url, {
-			method: "POST",
-			credentials: "same-origin",
-			body: new URLSearchParams({
-				action: "hdq_get_quiz_nonce",
-			}),
-		});
-		const res = await nonce.json();
-		HDQ.VARS.quiz.nonce = res.data.nonce;
+		// secure mode awaits this, so a failed request must not leave init()
+		// rejected with the quiz half wired up
+		try {
+			const nonce = await fetch(HDQ.VARS.quiz.ajax_url, {
+				method: "POST",
+				credentials: "same-origin",
+				body: new URLSearchParams({
+					action: "hdq_get_quiz_nonce",
+				}),
+			});
+			const res = await nonce.json();
+			HDQ.VARS.quiz.nonce = res.data.nonce;
+		} catch (e) {
+			console.error("HD Quiz: could not fetch a nonce", e);
+		}
 	},
 	kb: function () {
 		const items = document.getElementsByClassName("hdq_kb");
@@ -406,6 +421,67 @@ const HDQ = {
 			}
 			return score;
 		},
+		// secure-mode marking. Highlights and score come from the server grade
+		// result instead of from answer values stamped into the DOM.
+		markSecure: function (question, result) {
+			if (!result || result.skip) {
+				return null;
+			}
+			const type = question.getAttribute("data-type");
+
+			if (HDQ.VARS.quiz.mark_questions === "yes") {
+				if (type === "text_based_answer") {
+					const input = question.getElementsByClassName("hdq_option")[0];
+					if (input) {
+						if (result.mark_text === "wrong") {
+							input.parentElement.classList.add("hdq_wrong");
+							if (result.reveal_text) {
+								input.insertAdjacentHTML("afterend", `<span class = " hdq_correct_not_selected hdq_answered">${result.reveal_text}</span>`);
+							}
+						} else if (result.mark_text === "correct") {
+							input.parentElement.classList.add("hdq_correct");
+						}
+					}
+				} else {
+					const marks = result.marks || {};
+					const inputs = question.getElementsByClassName("hdq_option");
+					for (let i = 0; i < inputs.length; i++) {
+						const id = inputs[i].getAttribute("data-answer");
+						const cls = marks[id];
+						if (!cls) {
+							continue;
+						}
+						const container = inputs[i].parentElement.parentElement.parentElement;
+						if (cls === "correct") {
+							container.classList.add("hdq_correct");
+						} else if (cls === "wrong") {
+							container.classList.add("hdq_wrong");
+						} else if (cls === "reveal") {
+							container.classList.add("hdq_correct_not_selected");
+						}
+					}
+				}
+			}
+
+			const score = [parseInt(result.score) || 0, parseInt(result.max) || 0, !!result.answered];
+
+			// mirror the side effects of HDQ.questions.mark()
+			HDQ.questions.disable(question);
+
+			const extra_content_el = question.getElementsByClassName("hdq_question_after_text");
+			if (extra_content_el.length > 0) {
+				if (score[0] < 1 || HDQ.VARS.quiz.force_show_extra_content === "yes") {
+					extra_content_el[0].style.display = "block";
+				}
+			}
+
+			const submit_answers_el = question.getElementsByClassName("hdq_submit_question_answers");
+			while (submit_answers_el.length > 0) {
+				submit_answers_el[0].remove();
+			}
+
+			return score;
+		},
 		showAll: function () {
 			const questions = HDQ.el.getElementsByClassName("hdq_question");
 			for (let i = 0; i < questions.length; i++) {
@@ -557,9 +633,11 @@ const HDQ = {
 				answer.checked = true;
 				if (HDQ.VARS.quiz.immediately_mark_answers === "yes") {
 					if (HDQ.VARS.settings.secure_mode === "yes") {
-						await HDQ.getCorrectAnswers([question]);
+						const results = await HDQ.gradeQuestions([question]);
+						HDQ.questions.markSecure(question, results[0]);
+					} else {
+						HDQ.questions.mark(question);
 					}
-					HDQ.questions.mark(question);
 				}
 
 				if (HDQ.VARS.quiz.stop_answer_reselect === "yes") {
@@ -624,13 +702,24 @@ const HDQ = {
 				}
 
 				if (HDQ.VARS.quiz.immediately_mark_answers === "yes") {
-					if (HDQ.VARS.settings.secure_mode === "yes") {
-						await HDQ.getCorrectAnswers([question]);
-					}
-
 					// we actually don't want to mark right away since multiple selections can be made
 					// we only want to check when the current answer is incorrect
-					if (answer.checked && parseInt(answer.value) < 1) {
+					if (HDQ.VARS.settings.secure_mode === "yes") {
+						const results = await HDQ.gradeQuestions([question]);
+						const result = results[0];
+						const clickedId = answer.getAttribute("data-answer");
+						const clickedWrong = result && result.marks && result.marks[clickedId] === "wrong";
+						if (answer.checked && clickedWrong) {
+							HDQ.questions.markSecure(question, result);
+						} else {
+							const submit_answers_el = question.getElementsByClassName("hdq_submit_question_answers");
+							if (submit_answers_el.length > 0) {
+								return;
+							}
+							const html = `<div class="hdq_submit_question_answers hdq_button hdq_kb" onclick = "HDQ.answers.select_all_apply_text.submit(this)" role="button" tabindex="0">${HDQ.VARS.settings.translate_submit}</div>`;
+							question.insertAdjacentHTML("beforeend", html);
+						}
+					} else if (answer.checked && parseInt(answer.value) < 1) {
 						HDQ.questions.mark(question);
 					} else {
 						const submit_answers_el = question.getElementsByClassName("hdq_submit_question_answers");
@@ -695,9 +784,14 @@ const HDQ = {
 				}
 				return [score, 1, answered];
 			},
-			submit: function (el) {
+			submit: async function (el) {
 				let question = el.parentElement;
-				HDQ.questions.mark(question);
+				if (HDQ.VARS.settings.secure_mode === "yes") {
+					const results = await HDQ.gradeQuestions([question]);
+					HDQ.questions.markSecure(question, results[0]);
+				} else {
+					HDQ.questions.mark(question);
+				}
 				el.remove();
 			},
 		},
@@ -712,10 +806,11 @@ const HDQ = {
 			select: async function (question, answer) {
 				if (HDQ.VARS.quiz.immediately_mark_answers === "yes") {
 					if (HDQ.VARS.settings.secure_mode === "yes") {
-						await HDQ.getCorrectAnswers([question]);
+						const results = await HDQ.gradeQuestions([question]);
+						HDQ.questions.markSecure(question, results[0]);
+					} else {
+						HDQ.questions.mark(question);
 					}
-
-					HDQ.questions.mark(question);
 				}
 
 				if (HDQ.VARS.quiz.stop_answer_reselect === "yes") {
@@ -746,9 +841,12 @@ const HDQ = {
 				if (highlight) {
 					if (HDQ.VARS.quiz.mark_questions === "yes") {
 						if (score == 0) {
-							answer.parentElement.classList.add("hdq_wrong");
-							if (HDQ.VARS.quiz.mark_answers === "yes") {
-								answer.insertAdjacentHTML("afterend", `<span class = " hdq_correct_not_selected hdq_answered">${answers[0]}</div>`);
+							if (!answer.parentElement.querySelector(".hdq_answered")) {
+								console.log(answer);
+								answer.parentElement.classList.add("hdq_wrong");
+								if (HDQ.VARS.quiz.mark_answers === "yes") {
+									answer.insertAdjacentHTML("afterend", `<span class = " hdq_correct_not_selected hdq_answered">${answers[0]}</div>`);
+								}
 							}
 						} else {
 							answer.parentElement.classList.add("hdq_correct");
@@ -760,17 +858,24 @@ const HDQ = {
 			},
 			isCorrect: function (answers, value) {
 				let correct = 0;
-				// check for stemming
 				for (let i = 0; i < answers.length; i++) {
+					// an answer row the author left blank must not mark a blank
+					// submission correct. The server-side grader skips these, so
+					// leaving it in here would score the same quiz differently
+					// depending on whether secure mode is on
+					if (answers[i] === "") {
+						continue;
+					}
+					// check for stemming
 					if (answers[i][answers[i].length - 1] == "*") {
 						const a = answers[i].slice(0, -1);
 						if (a === value || value.startsWith(a)) {
 							correct = 1;
 						}
 					}
-				}
-				if (answers.includes(value)) {
-					correct = 1;
+					if (answers[i] === value) {
+						correct = 1;
+					}
 				}
 				return correct;
 			},
@@ -929,16 +1034,34 @@ const HDQ = {
 			}, timeout);
 		},
 	},
-	getCorrectAnswers: async function (questions) {
-		// get correct answers from server and store in VARS for secure mode quizzes
-		let question_ids = [];
+	gradeQuestions: async function (questions) {
+		// Secure mode: send the user's own answers to the server and let it grade
+		// them. The full answer key is never sent to the browser.
+		let payload = [];
 		for (let i = 0; i < questions.length; i++) {
-			question_ids.push(questions[i].getAttribute("data-id"));
+			const question = questions[i];
+			const type = question.getAttribute("data-type");
+			let selected;
+			if (type === "text_based_answer") {
+				const input = question.getElementsByClassName("hdq_option")[0];
+				selected = input ? input.value : "";
+			} else if (type === "question_as_title") {
+				selected = [];
+			} else {
+				selected = [];
+				const inputs = question.getElementsByClassName("hdq_option");
+				for (let ii = 0; ii < inputs.length; ii++) {
+					if (inputs[ii].checked) {
+						selected.push(parseInt(inputs[ii].getAttribute("data-answer")));
+					}
+				}
+			}
+			payload.push({ question_id: parseInt(question.getAttribute("data-id")), selected: selected });
 		}
 
 		const formdata = new FormData();
-		formdata.append("action", "hdq_get_correct_answers");
-		formdata.append("data", JSON.stringify({ quiz_id: HDQ.VARS.quiz.quiz_id, question_ids: question_ids }));
+		formdata.append("action", "hdq_grade_questions");
+		formdata.append("data", JSON.stringify({ quiz_id: HDQ.VARS.quiz.quiz_id, answers: payload }));
 		formdata.append("nonce", HDQ.VARS.quiz.nonce);
 
 		let res = await fetch(HDQ.VARS.quiz.ajax_url, {
@@ -947,57 +1070,11 @@ const HDQ = {
 			body: formdata,
 		});
 		res = await res.json();
-		if (!res.status) {
-			console.error("Error retrieving correct answers");
-			return;
+		if (!res || !res.status) {
+			console.error("Error grading quiz");
+			return [];
 		}
-
-		let data = res.data;
-		for (let i = 0; i < data.length; i++) {
-			let question = document.getElementById("hdq_question_" + data[i].question_id);
-			if (!question) {
-				console.warn("Unable to find question for id " + data[i].question_id);
-				continue;
-			}
-
-			const type = question.getAttribute("data-type");
-			if (type === "question_as_title") {
-				continue; // no answers for this type
-			}
-
-			// find the actual inputs with value
-			let inputs = question.getElementsByClassName("hdq_option");
-			for (let ii = 0; ii < data[i].correct_answers.length; ii++) {
-				let answer = data[i].correct_answers[ii];
-				let answer_input = question.querySelector(`[data-answer="${answer.id}"]`);
-
-				if (type !== "text_based_answer") {
-					let value = 0;
-					if (answer.selected === "yes") {
-						value = answer.weight ?? 0;
-					} else {
-						value = parseInt(answer.selected);
-						if (isNaN(value)) {
-							value = 0;
-						}
-					}
-					if (answer_input) {
-						answer_input.setAttribute("value", value);
-					} else {
-						console.warn("Unable to find input for correct answer id " + answer.id);
-					}
-				} else {
-					// for text based answers, we need to encode the correct answers and store them in a data attribute
-					let correct_answers = [];
-					for (let iii = 0; iii < data[i].correct_answers.length; iii++) {
-						correct_answers.push(data[i].correct_answers[iii].value.toLocaleUpperCase().trim());
-					}
-					let answer_input = question.querySelector(`[data-id="${data[i].question_id}"]`);
-					answer_input.setAttribute("data-answers", encodeURIComponent(JSON.stringify(correct_answers)));
-				}
-			}
-		}
-		return;
+		return res.data;
 	},
 	submit: async function () {
 		const questions = HDQ.el.getElementsByClassName("hdq_question");
@@ -1031,20 +1108,33 @@ const HDQ = {
 
 		HDQ.paginate.removeAll();
 
-		if (HDQ.VARS.settings.secure_mode === "yes") {
-			await HDQ.getCorrectAnswers(questions);
-		}
-
 		for (let i = 0; i < HDQ.VARS.hdq_before_submit.length; i++) {
 			await HDQ.submitAction(HDQ.VARS.hdq_before_submit[i]);
 		}
 
 		let score = [0, 0]; // x / y
-		for (let i = 0; i < questions.length; i++) {
-			let s = HDQ.questions.mark(questions[i], true);
-			if (s !== null) {
-				score[0] = parseInt(score[0]) + parseInt(s[0]);
-				score[1] = parseInt(score[1]) + parseInt(s[1]);
+		if (HDQ.VARS.settings.secure_mode === "yes") {
+			// secure mode: grade every question on the server, then apply marks
+			const results = await HDQ.gradeQuestions(questions);
+			let byId = {};
+			for (let i = 0; i < results.length; i++) {
+				byId[results[i].question_id] = results[i];
+			}
+			for (let i = 0; i < questions.length; i++) {
+				const qid = parseInt(questions[i].getAttribute("data-id"));
+				let s = HDQ.questions.markSecure(questions[i], byId[qid]);
+				if (s !== null) {
+					score[0] = parseInt(score[0]) + parseInt(s[0]);
+					score[1] = parseInt(score[1]) + parseInt(s[1]);
+				}
+			}
+		} else {
+			for (let i = 0; i < questions.length; i++) {
+				let s = HDQ.questions.mark(questions[i], true);
+				if (s !== null) {
+					score[0] = parseInt(score[0]) + parseInt(s[0]);
+					score[1] = parseInt(score[1]) + parseInt(s[1]);
+				}
 			}
 		}
 
@@ -1083,7 +1173,13 @@ const HDQ = {
 			results.getElementsByClassName("hdq_result_fail")[0].style.display = "block";
 		}
 		const result_el = results.getElementsByClassName("hdq_result")[0];
-		result_el.innerHTML = `${score[0]} / ${score[1]}  - <span class = "hdq_result_percent">${percent.toFixed(2).replace(/[.,]00$/, "")}%</span>`;
+		// the separator lives inside the conditional so a hidden percentage
+		// does not leave a dangling dash after the fraction
+		let percentHTML = "";
+		if (HDQ.VARS.settings.enable_percent_results === "yes") {
+			percentHTML = `  - <span class = "hdq_result_percent">${percent.toFixed(2).replace(/[.,]00$/, "")}%</span>`;
+		}
+		result_el.innerHTML = `${score[0]} / ${score[1]}${percentHTML}`;
 
 		HDQ.el.getElementsByClassName("hdq_loading_bar")[0].classList.add("hdq_animate");
 

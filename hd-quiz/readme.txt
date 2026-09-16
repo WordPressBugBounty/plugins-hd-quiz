@@ -2,8 +2,8 @@
 Contributors: Harmonic_Design, HarmonicDesign
 Tags: quiz, quizzes, quiz maker, exam
 Requires at least: 6.0
-Tested up to: 7.0
-Stable tag: 2.2.2
+Tested up to: 7.1
+Stable tag: 2.2.3
 Requires PHP: 7.0
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
@@ -142,7 +142,7 @@ Have any questions or want additional information? [view the Harmonic Design HD 
 -   To find the shortcode for a quiz, select  **Quizzes**  in the left menu.
 -   You will now see a list of all of your quizzes in a table, with the shortcode listed.
 -   Copy and paste the shortcode into any page or post you want to render that quiz!
-- **If using Gutenberg**, then you can add the HD Quiz block instead.
+- 	**If using Gutenberg**, then you can add the HD Quiz block instead.
 
 ### 🗓️ UPCOMING FEATURES 🗓️
 I have already taken this plugin farther than I intended, but I’m overwhelmed with joy at how much you are all using and loving HD Quiz!  Because of this, I have no intentions of stopping or slowing down development!
@@ -204,26 +204,34 @@ Quiz, quizzes, create a quiz, add a quiz, quiz plugin, hdq, harmonic design, HDP
 4. Questions Page
 
 == Changelog ==
+= 2.2.3 =
+* Many improvements, especially to Personality Type quizzes
+* [feature] Personality Type quizzes => Percent Match
+* Better PHP8+ compatibility
+* Updated HDFields
+* Fixed "Show results as percentage" setting
+* Tons of minor, but meaningful UI refinements and improvements
+
 = 2.2.2 =
-* - Security update
-* - Minor improvements
+* Security update
+* Minor improvements
 
 = 2.2.1 =
-* - next/prev question buttons on question edit page
-* - Dedicated "secure mode" option in HD Quiz settings
-* - Minor code improvements
+* next/prev question buttons on question edit page
+* Dedicated "secure mode" option in HD Quiz settings
+* Minor code improvements
 
 = 2.1.1 =
-* - Improvements to pagination with fallbacks
-* - Minor content/description improvements
+* Improvements to pagination with fallbacks
+* Minor content/description improvements
 
 = 2.1.0 =
-* - Weighted answers!
-* - New filter `hdq_filter_question_data`
-* - New quiz settings - Force paginate all questions (Advanced tab)
+* Weighted answers!
+* New filter `hdq_filter_question_data`
+* New quiz settings - Force paginate all questions (Advanced tab)
 
 = 2.0.10 =
-* - minor security fix
+* minor security fix
 
 = 2.0.9 =
 * `on_submit` fix, and new `before_submit` action
@@ -446,6 +454,10 @@ Massive rewrite of almost the entire plugin. Please do not hesitate to ask for s
 * These options are global options and can be found under HD Quiz -> About / Options
 
 == Upgrade Notice ==
-= 2.2.2 =
-* - Security update
-* - Minor improvements
+= 2.2.3 =
+* Many improvements, especially to Personality Type quizzes
+* [feature] Personality Type quizzes => Percent Match
+* Better PHP8+ compatibility
+* Updated HDFields
+* Fixed "Show results as percentage" setting
+* Tons of minor, but meaningful UI refinements and improvements

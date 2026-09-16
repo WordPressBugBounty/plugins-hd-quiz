@@ -4,7 +4,7 @@ $answers = $question["question_answers"];
 $hint_text = $settings["settings"]["translate_enter_answer_here"];
 
 $correct = array();
-if (!HDQ_SECURE_ANSWERS) {
+if (!hdq_secure_answers()) {
     foreach ($answers as $answer) {
         array_push($correct,  trim(strtoupper($answer["value"])));
     }

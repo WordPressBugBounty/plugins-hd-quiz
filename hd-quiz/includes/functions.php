@@ -61,6 +61,39 @@ if (!function_exists('str_contains')) {
     }
 }
 
+/* Toggle normalization
+-- HDFields `toggle` stores a real boolean so an off state survives the
+-- `!== ""` default check in _hd_fields::get_values(). The flat array is the
+-- public contract though, and every consumer (and every addon) compares
+-- against "yes", so booleans are mapped back on the way out
+------------------------------------------------------- */
+function hdq_get_toggle_ids($fields, $ids = array())
+{
+    foreach ($fields as $field) {
+        if (!is_array($field)) {
+            continue;
+        }
+        if (isset($field["type"]) && $field["type"] === "toggle" && isset($field["id"])) {
+            array_push($ids, $field["id"]);
+        }
+        if (isset($field["children"]) && is_array($field["children"])) {
+            $ids = hdq_get_toggle_ids($field["children"], $ids);
+        }
+    }
+    return $ids;
+}
+
+function hdq_toggles_to_yes($data, $fields)
+{
+    foreach (hdq_get_toggle_ids($fields) as $id) {
+        if (!array_key_exists($id, $data)) {
+            continue;
+        }
+        $data[$id] = $data[$id] ? "yes" : "";
+    }
+    return $data;
+}
+
 /* Template functions
 ------------------------------------------------------- */
 function hdq_get_settings()
@@ -102,6 +135,20 @@ function hdq_get_content_filter()
         return "hdq_content";
     }
     return "the_content";
+}
+
+/* Should answer keys be withheld from the rendered markup?
+-- template.php defines HDQ_SECURE_ANSWERS once per request. The fallback keeps
+-- the question render templates callable from an addon that never went through
+-- the shortcode, where reading the undefined constant is fatal on PHP 8
+------------------------------------------------------- */
+function hdq_secure_answers()
+{
+    if (defined('HDQ_SECURE_ANSWERS')) {
+        return HDQ_SECURE_ANSWERS;
+    }
+    $settings = hdq_get_settings();
+    return isset($settings["secure_mode"]) && $settings["secure_mode"] === "yes";
 }
 
 function hdq_get_question_order($quiz)
@@ -197,6 +244,11 @@ function hdq_do_personality_before($data)
         HDQ_PLUGIN_VERSION,
         true
     );
+
+    if (isset($data["quiz"]["pool_of_questions"]) && $data["quiz"]["pool_of_questions"] > 0) {
+        $data["per_page"] = $data["quiz"]["pool_of_questions"];
+    }
+
     $data = apply_filters("hdq_before_quiz_data", $data);
     return $data;
 }
@@ -236,8 +288,23 @@ function hdq_get_local_vars($quiz, $settings)
         unset($data["quiz"]["quiz_fail_content"]);
     }
 
+    // Keep the outcome ids and labels (the script needs them to seed the tally in
+    // author order and to render the results breakdown), but never ship the outcome
+    // content - that is already printed into the results markup.
     if (isset($data["quiz"]["personality_results"])) {
-        unset($data["quiz"]["personality_results"]);
+        $outcomes = array();
+        if (is_array($data["quiz"]["personality_results"])) {
+            foreach ($data["quiz"]["personality_results"] as $outcome) {
+                if (!isset($outcome["id"])) {
+                    continue;
+                }
+                $outcomes[] = array(
+                    "id" => $outcome["id"],
+                    "label" => isset($outcome["label"]) ? $outcome["label"] : "",
+                );
+            }
+        }
+        $data["quiz"]["personality_results"] = $outcomes;
     }
 
     $object = json_decode(json_encode($data), FALSE);
@@ -425,6 +492,7 @@ function hdq_print_results_personality($data)
             <?php
             }
             ?>
+            <div class="hdq_result_breakdown"><!-- populated on completion --></div>
             <div class="hdq_result_after"><?php do_action("hdq_results_after_content", $data["quiz_id"]); ?></div>
         </div>
         <?php
@@ -721,7 +789,7 @@ function hdq_get_quiz_nonce()
     wp_send_json_success(array('nonce' => $nonce));
 }
 add_action("wp_ajax_hdq_get_quiz_nonce", "hdq_get_quiz_nonce");
-add_action("wp_ajax_nopriv_hdq_get_quiz_nonce", "hdq_get_quiz_nonce");
+add_action("wp_ajax_nopriv_hdq_get_quiz_nonce", "hdq_get_quiz_nonce"); // Intentionally public
 
 /* Question render functions
 ------------------------------------------------------- */

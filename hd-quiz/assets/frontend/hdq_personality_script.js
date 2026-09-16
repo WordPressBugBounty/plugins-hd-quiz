@@ -7,6 +7,11 @@ const HDQ = {
 
 		HDQ.el = document.getElementsByClassName("hdq_quiz_wrapper")[0];
 
+		// submitAction() sends this along so addon hooks can verify the request.
+		// Nothing here consumes it before the finish button is clicked, so unlike
+		// the general script's secure mode there is no reason to block on it.
+		HDQ.nonce();
+
 		let init_actions = HDQ.VARS.hdq_init;
 		if (typeof init_actions != "undefined" && init_actions != null) {
 			for (let i = 0; i < init_actions.length; i++) {
@@ -26,6 +31,21 @@ const HDQ = {
 
 		HDQ.paginate.init();
 		HDQ.kb();
+	},
+	nonce: async function () {
+		try {
+			const nonce = await fetch(HDQ.VARS.quiz.ajax_url, {
+				method: "POST",
+				credentials: "same-origin",
+				body: new URLSearchParams({
+					action: "hdq_get_quiz_nonce",
+				}),
+			});
+			const res = await nonce.json();
+			HDQ.VARS.quiz.nonce = res.data.nonce;
+		} catch (e) {
+			console.error("HD Quiz: could not fetch a nonce", e);
+		}
 	},
 	kb: function () {
 		const items = document.getElementsByClassName("hdq_kb");
@@ -47,10 +67,6 @@ const HDQ = {
 				});
 			}
 			HDQ.el.getElementsByClassName("hdq_finish")[0].classList.remove("hdq_hidden");
-
-			if (HDQ.VARS.quiz.timer != "" && parseInt(HDQ.VARS.quiz.timer) >= 3 && HDQ.VARS.quiz.timer_per_question === "yes") {
-				return; // don't allow previous buttons if timer-per question
-			}
 
 			// prev buttons
 			const prev_buttons = HDQ.el.getElementsByClassName("hdq_prev_button");
@@ -225,12 +241,11 @@ const HDQ = {
 
 			HDQ.questions.disable(question);
 
-			// extra content area
+			// extra content area. There is no right or wrong answer on a personality
+			// quiz, so this always shows once the quiz has been completed.
 			const extra_content_el = question.getElementsByClassName("hdq_question_after_text");
 			if (extra_content_el.length > 0) {
-				if (score[0] < 1 || HDQ.VARS.quiz.force_show_extra_content === "yes") {
-					extra_content_el[0].style.display = "block";
-				}
+				extra_content_el[0].style.display = "block";
 			}
 
 			// remove submit buttons if exist
@@ -265,92 +280,17 @@ const HDQ = {
 				answers[i].disabled = true;
 			}
 		},
-		isVisible: function (question) {
-			return question.offsetParent !== null || question.getClientRects().length > 0;
-		},
-		getPaginationButtonForQuestion: function (question) {
-			const paginates = HDQ.el.getElementsByClassName("hdq_jPaginate");
-			let lastPaginateBeforeQuestion = null;
-			for (let i = 0; i < paginates.length; i++) {
-				if (question.compareDocumentPosition(paginates[i]) === 2) {
-					lastPaginateBeforeQuestion = paginates[i];
-				} else if (question.compareDocumentPosition(paginates[i]) === 4) {
-					break;
-				}
+		isAnswered: function (question) {
+			if (question.getAttribute("data-type") === "question_as_title") {
+				return true; // not a real question, nothing to answer
 			}
-			if (!lastPaginateBeforeQuestion) {
-				return null;
-			}
-			const buttons = lastPaginateBeforeQuestion.getElementsByClassName("hdq_next_button");
-			return buttons.length > 0 ? buttons[0] : null;
-		},
-		enable: function (question) {
 			const answers = question.getElementsByClassName("hdq_option");
 			for (let i = 0; i < answers.length; i++) {
-				answers[i].disabled = false;
-			}
-		},
-		next: function () {
-			// set the active question. used for timer-per question
-			let current_question = HDQ.el.getElementsByClassName("hdq_active_question");
-			if (current_question.length == 0) {
-				current_question = HDQ.el.getElementsByClassName("hdq_question");
-			}
-			current_question = current_question[0];
-
-			if (!current_question.classList.contains("hdq_active_question")) {
-				current_question.classList.add("hdq_active_question");
-				if (current_question.getAttribute("data-type") === "question_as_title") {
-					HDQ.questions.next();
-				}
-				return;
-			}
-
-			const questions = HDQ.el.getElementsByClassName("hdq_question");
-
-			// get the next question
-			let found = false;
-			for (let i = 0; i < questions.length; i++) {
-				if (questions[i] === current_question) {
-					if (i + 1 <= questions.length) {
-						found = questions[i + 1];
-					}
+				if (answers[i].checked) {
+					return true;
 				}
 			}
-
-			// if there is no next question, end quiz
-			if (!found) {
-				HDQ.submit();
-				return;
-			}
-
-			current_question.classList.remove("hdq_active_question");
-			found.classList.add("hdq_active_question");
-
-			if (found.getAttribute("data-type") === "question_as_title") {
-				HDQ.questions.next();
-				return;
-			}
-
-			HDQ.questions.disableAll();
-			HDQ.questions.enable(found);
-
-			if (HDQ.questions.isVisible(found)) {
-				found.scrollIntoView({
-					behavior: "smooth",
-					block: "center",
-					inline: "nearest",
-				});
-			} else {
-				// Must be hidden behind paginate
-				const paginate_button = HDQ.questions.getPaginationButtonForQuestion(found);
-				if (paginate_button) {
-					HDQ.paginate.next(paginate_button);
-				} else {
-					console.warn("HD QUIZ: Unable to locate pagination button for next question");
-				}
-			}
-			HDQ.timer.reset();
+			return false;
 		},
 	},
 	answers: {
@@ -440,6 +380,7 @@ const HDQ = {
 			let score = HDQ.VARS.hdq_score;
 			text = text.replaceAll("%score%", score);
 			text = text.replaceAll("%quiz%", HDQ.VARS.quiz_name);
+			text = text.replaceAll("%percent%", HDQ.VARS.hdq_percent ? HDQ.VARS.hdq_percent + "%" : "");
 
 			if (HDQ.VARS.twitter != "") {
 				baseURL += "?screen_name=" + HDQ.VARS.settings.twitter_handle;
@@ -462,6 +403,7 @@ const HDQ = {
 			let score = HDQ.VARS.hdq_score;
 			text = text.replaceAll("%score%", score);
 			text = text.replaceAll("%quiz%", HDQ.VARS.quiz_name);
+			text = text.replaceAll("%percent%", HDQ.VARS.hdq_percent ? HDQ.VARS.hdq_percent + "%" : "");
 			text = text + " " + encodeURI(HDQ.VARS.quiz.permalink) + " #hdquiz";
 			const shareLink = baseURL + "?text=" + encodeURI(text);
 			const el = HDQ.el.getElementsByClassName("hdq_bluesky");
@@ -490,6 +432,7 @@ const HDQ = {
 				let score = HDQ.VARS.hdq_score;
 				text = text.replaceAll("%score%", score);
 				text = text.replaceAll("%quiz%", HDQ.VARS.quiz_name);
+				text = text.replaceAll("%percent%", HDQ.VARS.hdq_percent ? HDQ.VARS.hdq_percent + "%" : "");
 
 				const data = {
 					title: "HD Quiz",
@@ -505,12 +448,84 @@ const HDQ = {
 			});
 		},
 	},
+	breakdown: {
+		// Share of the total, so the percentages always add up to 100.
+		// Negative totals are clamped to zero first - an outcome the user scored
+		// away from should read as 0%, not as a negative share.
+		percentages: function (results) {
+			let total = 0;
+			const clamped = {};
+			for (const [k, v] of Object.entries(results)) {
+				clamped[k] = v > 0 ? v : 0;
+				total = total + clamped[k];
+			}
+			if (total <= 0) {
+				return null; // nothing scored, a breakdown would be meaningless
+			}
+
+			const out = [];
+			for (const [k, v] of Object.entries(clamped)) {
+				out.push({ id: k, percent: Math.round((v / total) * 100) });
+			}
+			out.sort(function (a, b) {
+				return b.percent - a.percent;
+			});
+			return out;
+		},
+		label: function (id) {
+			const outcomes = HDQ.VARS.quiz.personality_results || [];
+			for (let i = 0; i < outcomes.length; i++) {
+				if (outcomes[i].id === id) {
+					return outcomes[i].label;
+				}
+			}
+			// fall back to the label already rendered into the results markup
+			const el = document.getElementById("hdq_results_" + id);
+			if (el && el.getElementsByClassName("hdq_result")[0]) {
+				return el.getElementsByClassName("hdq_result")[0].innerText;
+			}
+			return id;
+		},
+		print: function (results) {
+			const el = HDQ.el.getElementsByClassName("hdq_result_breakdown")[0];
+			if (!el) {
+				return;
+			}
+			if (HDQ.VARS.quiz.show_result_breakdown !== "yes") {
+				return;
+			}
+
+			const rows = HDQ.breakdown.percentages(results);
+			if (rows === null) {
+				return;
+			}
+			HDQ.VARS.hdq_percent = rows[0].percent;
+
+			let html = "";
+			for (let i = 0; i < rows.length; i++) {
+				html += `<div class="hdq_breakdown_row">
+	<div class="hdq_breakdown_head"><span class="hdq_breakdown_label"></span><span class="hdq_breakdown_percent">${rows[i].percent}%</span></div>
+	<div class="hdq_breakdown_track"><div class="hdq_breakdown_bar" style="width:${rows[i].percent}%"></div></div>
+</div>`;
+			}
+			el.innerHTML = html;
+
+			// assign labels as text so author-entered markup cannot inject here
+			const labels = el.getElementsByClassName("hdq_breakdown_label");
+			for (let i = 0; i < rows.length; i++) {
+				labels[i].innerText = HDQ.breakdown.label(rows[i].id);
+			}
+			el.style.display = "block";
+		},
+	},
 	submitAction: async function (action) {
 		console.log("onSumbit action: " + action);
 
 		let data = {
 			quizID: HDQ.VARS.quiz.quiz_id,
 			score: HDQ.VARS.hdq_score,
+			outcome_id: HDQ.VARS.hdq_outcome_id,
+			outcomes: HDQ.VARS.hdq_outcomes,
 		};
 
 		// if this is also a JS function, store data
@@ -525,6 +540,7 @@ const HDQ = {
 		const formdata = new FormData();
 		formdata.append("action", action);
 		formdata.append("data", JSON.stringify(data));
+		formdata.append("nonce", HDQ.VARS.quiz.nonce);
 
 		let res = await fetch(HDQ.VARS.quiz.ajax_url, {
 			method: "POST",
@@ -555,34 +571,42 @@ const HDQ = {
 
 		if (HDQ.VARS.quiz.force_answers === "yes") {
 			for (let i = 0; i < questions.length; i++) {
-				let s = HDQ.questions.mark(questions[i], false);
-				if (s !== null) {
-					s = Object.keys(s);
-				} else {
-					s = [null];
+				questions[i].classList.remove("hdq_answer_required");
+			}
+			for (let i = 0; i < questions.length; i++) {
+				if (HDQ.questions.isAnswered(questions[i])) {
+					continue;
 				}
-				if (s.length == 0) {
-					questions[i].classList.remove("hdq_answer_required");
-					if (!s[2]) {
-						HDQ.paginate.removeAll();
-						HDQ.questions.showAll();
 
-						console.warn("You must fill out all questions");
-						questions[i].scrollIntoView({
-							behavior: "smooth",
-							block: "center",
-							inline: "nearest",
-						});
-						questions[i].classList.add("hdq_answer_required");
+				HDQ.paginate.removeAll();
+				HDQ.questions.showAll();
 
-						HDQ.el.getElementsByClassName("hdq_finish")[0].classList.remove("hdq_hidden");
-						return;
-					}
-				}
+				console.warn("You must fill out all questions");
+				questions[i].classList.add("hdq_answer_required");
+				questions[i].scrollIntoView({
+					behavior: "smooth",
+					block: "center",
+					inline: "nearest",
+				});
+
+				HDQ.el.getElementsByClassName("hdq_finish")[0].classList.remove("hdq_hidden");
+				return;
 			}
 		}
 
+		for (let i = 0; i < HDQ.VARS.hdq_before_submit.length; i++) {
+			await HDQ.submitAction(HDQ.VARS.hdq_before_submit[i]);
+		}
+
+		// Seed every outcome at zero in the order the author defined them, so that a
+		// tie resolves to the first outcome as documented, rather than to whichever
+		// outcome happened to appear first in an answer.
 		let results = {};
+		const outcomes = HDQ.VARS.quiz.personality_results || [];
+		for (let i = 0; i < outcomes.length; i++) {
+			results[outcomes[i].id] = 0;
+		}
+
 		for (let i = 0; i < questions.length; i++) {
 			let s = HDQ.questions.mark(questions[i]);
 			if (s !== null) {
@@ -596,23 +620,20 @@ const HDQ = {
 			}
 		}
 
-		HDQ.VARS.hdq_outomes = results;
+		HDQ.VARS.hdq_outcomes = results;
 
-		// get the final answer
-		let score = 0;
+		// Highest total wins. Seeded from null rather than 0 so that a quiz scored
+		// entirely with negative weights still picks the highest outcome.
+		let winner = null;
+		let best = null;
 		for (const [k, v] of Object.entries(results)) {
-			if (v > score) {
-				score = v;
+			if (best === null || v > best) {
+				best = v;
+				winner = k;
 			}
 		}
-
-		for (const [k, v] of Object.entries(results)) {
-			if (v == score) {
-				score = k;
-				break;
-			}
-		}
-		console.log(score);
+		HDQ.VARS.hdq_outcome_id = winner;
+		console.log(winner, results);
 
 		HDQ.paginate.removeAll();
 
@@ -624,13 +645,22 @@ const HDQ = {
 
 		HDQ.el.getElementsByClassName("hdq_finsh_button")[0].remove();
 		const results_el = HDQ.el.getElementsByClassName("hdq_results_wrapper")[0];
-		if (score != 0) {
-			document.getElementById("hdq_results_" + score).style.display = "block";
-			HDQ.VARS.hdq_score = document.getElementById("hdq_results_" + score).getElementsByClassName("hdq_result")[0].innerText;
-		} else {
-			HDQ.el.getElementsByClassName("hdq_result_personality")[0].style.display = "block"; // just show the first
-			HDQ.VARS.hdq_score = HDQ.el.getElementsByClassName("hdq_result_personality")[0].getElementsByClassName("hdq_result")[0].innerText;
+
+		let winning_el = winner ? document.getElementById("hdq_results_" + winner) : null;
+		if (!winning_el) {
+			// no outcome scored, or the quiz has no outcomes at all
+			winning_el = HDQ.el.getElementsByClassName("hdq_result_personality")[0];
 		}
+		if (winning_el) {
+			winning_el.style.display = "block";
+			const label_el = winning_el.getElementsByClassName("hdq_result")[0];
+			HDQ.VARS.hdq_score = label_el ? label_el.innerText : "";
+		} else {
+			console.warn("HD QUIZ: this personality quiz has no outcomes to display");
+			HDQ.VARS.hdq_score = "";
+		}
+
+		HDQ.breakdown.print(results);
 		results_el.style.display = "block";
 		HDQ.el.getElementsByClassName("hdq_loading_bar")[0].classList.add("hdq_animate");
 

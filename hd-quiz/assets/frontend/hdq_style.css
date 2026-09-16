@@ -105,6 +105,43 @@
 	font-weight: bold;
 }
 
+.hdq_result_breakdown {
+	display: none;
+	margin: 1.5rem auto;
+	max-width: 420px;
+	text-align: left;
+}
+
+.hdq_breakdown_row + .hdq_breakdown_row {
+	margin-top: 0.75rem;
+}
+
+.hdq_breakdown_head {
+	display: flex;
+	justify-content: space-between;
+	gap: 1rem;
+	font-size: 0.95em;
+	margin-bottom: 0.25rem;
+}
+
+.hdq_breakdown_percent {
+	font-weight: bold;
+	flex-shrink: 0;
+}
+
+.hdq_breakdown_track {
+	background: rgba(0, 0, 0, 0.1);
+	border-radius: 4px;
+	height: 10px;
+	overflow: hidden;
+}
+
+.hdq_breakdown_bar {
+	background: currentColor;
+	height: 100%;
+	border-radius: 4px;
+}
+
 .hdq_results_wrapper {
 	padding: 2rem;
 	margin: 1rem 0;

@@ -19,8 +19,18 @@ class _hdq_quiz
 			$this->quiz_type = $quiz_type;
 		}
 
-		$this->term = get_term($this->quiz_id, "quiz");
-		$this->quiz_name = $this->term->name;
+		// get_term() hands back a WP_Error for ID 0 and null for a term that no
+		// longer exists. Neither carries ->name, so normalise both to null and
+		// keep quiz_name a string for the "rename_quiz" default below.
+		$term = get_term($this->quiz_id, "quiz");
+		$this->term = (is_wp_error($term) || !$term) ? null : $term;
+		$this->quiz_name = $this->term ? $this->term->name : "";
+
+		// ID 0 is the create() path - there is no quiz to read yet, and building
+		// the settings tree only to discard it is wasted work
+		if ($this->quiz_id === 0) {
+			return;
+		}
 
 		$this->fields();
 		$this->get($flat);
@@ -55,41 +65,25 @@ class _hdq_quiz
 						"label": "Quiz pass percentage",
 						"required": true,
 						"default": "70",
-						"tooltip": "",
 						"description": "The minimum percentage of questions a user needs to get correct in order to see the Quiz Pass Content",
-						"placeholder": "",
-						"attributes": [
-							{
-								"name": "min",
-								"value": 0
-							},
-							{
-								"name": "max",
-								"value": 100
-							}
-						],
-						"prefix": "",
+						"min": 0,
+						"max": 100,
 						"postfix": "%",
-						"options": "",
 						"type": "float"
 					},
 					{
 						"id": "hide_questions_after_completion",
 						"label": "Hide questions after quiz completion",
-						"required": "",
-						"default": "",
-						"tooltip": "",
+						"placeholder": { "on": "Enabled", "off": "Disabled" },
+						"default": false,
 						"description": "This will automatically hide the questions once a quiz has been completed so that only the results are shown.",
-						"placeholder": "",
-						"options": [{ "label": "Yes", "value": "yes" }],
-						"type": "radio"
+						"type": "toggle"
 					},
-					{ "id": "quiz_pass_content", "label": "Quiz pass content", "media": "yes", "default": "", "required": "", "tooltip": "This content will show once the quiz has been completed and the user has passed the quiz", "description": "", "type": "editor" },
-					{ "id": "quiz_fail_content", "label": "Quiz fail content", "media": "yes", "default": "", "required": "", "tooltip": "This content will show once the quiz has been completed and the user has failed the quiz", "description": "", "type": "editor" },
+					{ "id": "quiz_pass_content", "label": "Quiz pass content", "media": "yes", "default": "", "tooltip": "This content will show once the quiz has been completed and the user has passed the quiz", "type": "editor" },
+					{ "id": "quiz_fail_content", "label": "Quiz fail content", "media": "yes", "default": "", "tooltip": "This content will show once the quiz has been completed and the user has failed the quiz", "type": "editor" },
 					{
 						"id": "quiz_redirect_url",
 						"label": "Quiz redirect URL",
-						"placeholder": "",
 						"type": "website",
 						"description": "If you want to automatically redirect to another page on quiz completion."
 					},
@@ -97,22 +91,12 @@ class _hdq_quiz
 						"id": "quiz_redirect_delay",
 						"label": "Quiz redirect delay",
 						"default": "0",
-						"tooltip": "",
 						"description": "How many seconds to wait after results to redirect.",
-						"placeholder": "",
-						"attributes": [
-							{
-								"name": "min",
-								"value": 0
-							},
-							{
-								"name": "max",
-								"value": 100
-							}
-						],
-						"prefix": "",
+						"min": 0,
+						"max": 100,
 						"postfix": "seconds",
-						"type": "integer"
+						"type": "integer",
+						"conditions": [{ "field": "quiz_redirect_url", "operator": "not_empty" }]
 					}
 				]
 			}
@@ -129,68 +113,53 @@ class _hdq_quiz
 					{
 						"id": "mark_questions",
 						"label": "Highlight questions as correct or incorrect",
-						"required": "",
-						"default": "yes",
-						"tooltip": "",
+						"placeholder": { "on": "Enabled", "off": "Disabled" },
+						"default": true,
 						"description": "This will show the user which questions they got right, and which they got wrong on quiz completion.",
-						"placeholder": "",
-						"options": [{ "label": "Yes", "value": "yes" }],
-						"type": "radio"
+						"type": "toggle"
 					},
 					{
 						"id": "mark_answers",
 						"label": "Show correct answers on completion",
-						"required": "",
-						"default": "",
-						"tooltip": "",
+						"placeholder": { "on": "Enabled", "off": "Disabled" },
+						"default": false,
 						"description": "This feature goes the extra step and shows what the correct answer was in the case that the user selected the wrong one.",
-						"placeholder": "",
-						"options": [{ "label": "Yes", "value": "yes" }],
-						"type": "radio"
+						"type": "toggle",
+						"conditions": [{ "field": "mark_questions", "operator": "==", "value": "1" }]
 					},
 					{
 						"id": "immediately_mark_answers",
 						"label": "Immediately mark answer as correct or incorrect",
-						"required": "",
-						"default": "",
-						"tooltip": "",
+						"placeholder": { "on": "Enabled", "off": "Disabled" },
+						"default": false,
 						"description": "Enabling this will show if the answer was right or wrong as soon as an answer has been selected.",
-						"placeholder": "",
-						"options": [{ "label": "Yes", "value": "yes" }],
-						"type": "radio"
+						"type": "toggle",
+						"conditions": [{ "field": "mark_questions", "operator": "==", "value": "1" }]
 					},
 					{
 						"id": "stop_answer_reselect",
 						"label": "Stop users from changing their answers",
-						"required": "",
-						"default": "",
-						"tooltip": "",
+						"placeholder": { "on": "Enabled", "off": "Disabled" },
+						"default": false,
 						"description": "Enabling this will stop users from being able to change their answer once one has been selected.",
-						"placeholder": "",
-						"options": [{ "label": "Yes", "value": "yes" }],
-						"type": "radio"
+						"type": "toggle",
+						"conditions": [{ "field": "mark_questions", "operator": "==", "value": "1" }]
 					},
 					{
 						"id": "force_show_extra_content",
 						"label": "Always show extra content",
-						"required": "",
-						"default": "",
-						"tooltip": "",
+						"placeholder": { "on": "Enabled", "off": "Disabled" },
+						"default": false,
 						"description": "Always show the content that appears if the user got the question wrong, even if the answer was correct.",
-						"placeholder": "",
-						"options": [{ "label": "Yes", "value": "yes" }],
-						"type": "radio"
+						"type": "toggle"
 					},
 					{
 						"id": "force_answers",
 						"label": "Force users to answer all questions",
-						"required": "",
-						"default": "",
-						"tooltip": "",
+						"placeholder": { "on": "Enabled", "off": "Disabled" },
+						"default": false,
 						"description": "This will check to make sure that all questions have been answered before submission. <small><strong>NOTE:</strong> will not work with timer-per-question. If user does not answer in time, that question is marked as incorrect.</small>",
-						"placeholder": "",
-						"options": [{ "label": "Yes", "value": "yes" }],
-						"type": "radio"
+						"type": "toggle"
 					}
 				]
 			}
@@ -208,26 +177,20 @@ class _hdq_quiz
 					{
 						"id": "timer",
 						"label": "Timer / countdown",
-						"required": "",
 						"default": "",
-						"tooltip": "",
 						"description": "Enter how many seconds total. So 3 minutes would be 180. Please note that the timer will NOT work if the WP Pagination feature is being used.",
 						"placeholder": "60",
-						"prefix": "",
+						"min": 0,
 						"postfix": "seconds",
-						"options": "",
 						"type": "integer"
 					},
 					{
 						"id": "timer_per_question",
 						"label": "Per question",
-						"required": "",
-						"default": "",
-						"tooltip": "",
+						"placeholder": { "on": "Enabled", "off": "Disabled" },
+						"default": false,
 						"description": "Enable this if you want the timer to be per question instead of for the entire quiz.",
-						"placeholder": "",
-						"options": [{ "label": "Yes", "value": "yes" }],
-						"type": "radio"
+						"type": "toggle"
 					}
 				]
 			}
@@ -245,84 +208,64 @@ class _hdq_quiz
 					{
 						"id": "share_quiz_results",
 						"label": "Share quiz results",
-						"required": "",
+						"placeholder": { "on": "Enabled", "off": "Disabled" },
+						"default": true,
 						"description": "Show the social media share icons in the quiz results. <small>if the global settings \"Allow social media sharing\" is disabled, then this will be disabled too.</small>",
-						"placeholder": "",
-						"options": [{ "label": "Yes", "value": "yes" }],
-						"default": "yes",
-						"type": "radio"
+						"type": "toggle"
 					},
 					{
 						"id": "results_position",
 						"label": "Show results above or below quiz",
-						"required": "",
 						"default": "above",
-						"tooltip": "",
 						"description": "HD Quiz will automatically scroll to the position of your results on quiz completion. It is recommend to keep default if you are using any kind of marking.",
-						"placeholder": "",
 						"options": [
 							{ "label": "Above quiz", "value": "above" },
 							{ "label": "below quiz", "value": "below" }
 						],
-						"type": "radio"
+						"type": "button_group"
 					},
 					{
 						"id": "random_question_order",
 						"label": "Randomize question order",
-						"required": "",
-						"default": "",
-						"tooltip": "",
+						"placeholder": { "on": "Enabled", "off": "Disabled" },
+						"default": false,
 						"description": "This feature will randomize the order of all questions. <br/><a href = \"https://hdplugins.com/learn/documentation/hd-quiz-documentation/#randomisation-is-not-working\" target = \"_blank\">Need help?</a>",
-						"placeholder": "",
-						"options": [{ "label": "Yes", "value": "yes" }],
-						"type": "radio"
+						"type": "toggle"
 					},
 					{
 						"id": "random_answer_order",
 						"label": "Randomize answer order",
-						"required": "",
-						"default": "",
-						"tooltip": "",
+						"placeholder": { "on": "Enabled", "off": "Disabled" },
+						"default": false,
 						"description": "This feature will randomize the order that each answer is displayed. <br/><a href = \"https://hdplugins.com/learn/documentation/hd-quiz-documentation/#randomisation-is-not-working\" target = \"_blank\">Need help?</a>",
-						"placeholder": "",
-						"options": [{ "label": "Yes", "value": "yes" }],
-						"type": "radio"
+						"type": "toggle"
 					},
 					{
 						"id": "pool_of_questions",
 						"label": "Use pool of questions",
-						"required": "",
 						"default": "",
 						"tooltip": "Set to 0 or leave blank to disable",
 						"description": "If you want each quiz to randomly grab a number of questions from the quiz, then enter that amount here. <small>Example: you might have 100 questions attached to this quiz, but entering 20 here will make the quiz randomly grab 20 of the questions on each load.</small> <a href = \"https://hdplugins.com/learn/documentation/hd-quiz-documentation/#randomisation-is-not-working\" target = \"_blank\">Need help?</a>",
-						"placeholder": "",
-						"prefix": "",
+						"min": 0,
 						"postfix": "questions",
-						"options": "",
 						"type": "integer"
 					},
 					{
 						"id": "paginate_all",
 						"label": "Force paginate all questions",
-						"required": "",
-						"default": "",
-						"tooltip": "",
+						"placeholder": { "on": "Enabled", "off": "Disabled" },
+						"default": false,
 						"description": "Enabling this will ignore the Paginate setting for each question, and force it on for all.",
-						"placeholder": "",
-						"options": [{ "label": "Yes", "value": "yes" }],
-						"type": "radio"
+						"type": "toggle"
 					},
 					{
 						"id": "wp_pagination",
 						"label": "WP pagination",
-						"required": "",
 						"default": "",
 						"tooltip": "It is not recommended to use this unless you have a specific use case. It is recommended to use the \"paginate\" option on each question instead.",
 						"description": "WP Paginate will force this number of questions per page, and force new page loads for each new question group. This feature is not compatible with several other features such as randomization and timers. <br/><br/><small><strong>WARNING:</strong> This feature will be discontinued sometime in the future. Although I will keep the feature included in its current form, you will need to add <code>HDQ_ENABLE_WP_PAGINATION</code> to your theme\'s <code>functions.php</code> file for continued use.</small>",
-						"placeholder": "",
-						"prefix": "",
+						"min": 0,
 						"postfix": "per page",
-						"options": "",
 						"type": "integer"
 					},
 					{
@@ -330,7 +273,6 @@ class _hdq_quiz
 						"label": "Rename quiz",
 						"required": true,
 						"default": "' . esc_attr(trim($this->quiz_name)) . '",
-						"placeholder": "",
 						"type": "text"
 					}
 				]
@@ -372,8 +314,16 @@ class _hdq_quiz
 		"label": "' . esc_attr(trim(__("Results", "hd-quiz"))) . '",
 		"id": "Results",
 		"children": [
-			{ "content": "This is a brand new quiz type. New options and features will be added to it as development continues.\nPlease feel free to contact me on the HDPlugins support forum to provide any feedback.\n\nEach answer will award points towards one of these outcomes. The outcome with the highest score will be the final result. In the event that multiple outcomes are possible (a tie), the first possible outcome will be the final result.", "type": "content" },
-			{ "id": "personality_results", "type": "hdq_field_personality_results", "label": "Outcomes", "description": "<strong>Renaming an outcome is the same as creating a new one</strong>, so remember to edit your questions to set the correct answers after." }
+			{ "content": "Each answer will award points towards one of these outcomes. The outcome with the highest score will be the final result. In the event that multiple outcomes are possible (a tie), the first outcome listed here will be the final result.\n\nPlease feel free to contact me on the HDPlugins support forum to provide any feedback.", "type": "content" },
+			{
+				"id": "show_result_breakdown",
+				"label": "Show result breakdown",
+				"placeholder": { "on": "Enabled", "off": "Disabled" },
+				"default": false,
+				"description": "Show how the user scored against every outcome as a percentage, underneath their result.",
+				"type": "toggle"
+			},
+			{ "id": "personality_results", "type": "hdq_field_personality_results", "label": "Outcomes", "description": "You can safely rename or reorder your outcomes - your questions will keep their answer values. Deleting an outcome will discard the values your questions have set against it." }
 		]
 	},
 	{
@@ -387,75 +337,75 @@ class _hdq_quiz
 					{
 						"id": "share_quiz_results",
 						"label": "Share quiz results",
-						"required": "",
+						"placeholder": { "on": "Enabled", "off": "Disabled" },
+						"default": true,
 						"description": "Show the social media share icons in the quiz results. <small>if the global settings \"Allow social media sharing\" is disabled, then this will be disabled too.</small>",
-						"placeholder": "",
-						"options": [{ "label": "Yes", "value": "yes" }],
-						"default": "yes",
-						"type": "radio"
+						"type": "toggle"
 					},
 					{
 						"id": "results_position",
 						"label": "Show results above or below quiz",
-						"required": "",
 						"default": "above",
-						"tooltip": "",
 						"description": "HD Quiz will automatically scroll to the position of your results on quiz completion. It is recommend to keep default if you are using any kind of marking.",
-						"placeholder": "",
 						"options": [
 							{ "label": "Above quiz", "value": "above" },
 							{ "label": "below quiz", "value": "below" }
 						],
-						"type": "radio"
+						"type": "button_group"
 					},
 					{
 						"id": "random_question_order",
 						"label": "Randomize question order",
-						"required": "",
-						"default": "",
-						"tooltip": "",
+						"placeholder": { "on": "Enabled", "off": "Disabled" },
+						"default": false,
 						"description": "The questions will be in a random order on each pageload. <small>just a reminder to disable page caching on pages with this quiz</small>",
-						"placeholder": "",
-						"options": [{ "label": "Yes", "value": "yes" }],
-						"type": "radio"
+						"type": "toggle"
 					},
 					{
 						"id": "random_answer_order",
 						"label": "Randomize answer order",
-						"required": "",
-						"default": "",
-						"tooltip": "",
+						"placeholder": { "on": "Enabled", "off": "Disabled" },
+						"default": false,
 						"description": "This feature will randomize the order that each answer is displayed.",
-						"placeholder": "",
-						"options": [{ "label": "Yes", "value": "yes" }],
-						"type": "radio"
+						"type": "toggle"
 					},
 					{
 						"id": "force_answers",
 						"label": "Force users to answer all questions",
-						"required": "",
+						"placeholder": { "on": "Enabled", "off": "Disabled" },
+						"default": false,
+						"description": "This will check to make sure that all questions have been answered before submission.",
+						"type": "toggle"
+					},
+					{
+						"id": "pool_of_questions",
+						"label": "Use pool of questions",
 						"default": "",
-						"tooltip": "",
-						"description": "This will check to make sure that all questions have been answered before submission. <small><strong>NOTE:</strong> will not work with timer-per-question. If user does not answer in time, that question is marked as incorrect.</small>",
-						"placeholder": "",
-						"options": [{ "label": "Yes", "value": "yes" }],
-						"type": "radio"
+						"tooltip": "Set to 0 or leave blank to disable",
+						"description": "If you want each quiz to randomly grab a number of questions from the quiz, then enter that amount here. <small>Example: you might have 100 questions attached to this quiz, but entering 20 here will make the quiz randomly grab 20 of the questions on each load.</small> <a href = \"https://hdplugins.com/learn/documentation/hd-quiz-documentation/#randomisation-is-not-working\" target = \"_blank\">Need help?</a>",
+						"min": 0,
+						"postfix": "questions",
+						"type": "integer"
+					},
+					{
+						"id": "paginate_all",
+						"label": "Force paginate all questions",
+						"placeholder": { "on": "Enabled", "off": "Disabled" },
+						"default": false,
+						"description": "Enabling this will ignore the Paginate setting for each question, and force it on for all.",
+						"type": "toggle"
 					},
 					{
 						"id": "hide_questions_after_completion",
 						"label": "Hide questions after quiz completion",
-						"required": "",
-						"default": "",
-						"tooltip": "",
+						"placeholder": { "on": "Enabled", "off": "Disabled" },
+						"default": false,
 						"description": "This will automatically hide the questions once a quiz has been completed so that only the results are shown.",
-						"placeholder": "",
-						"options": [{ "label": "Yes", "value": "yes" }],
-						"type": "radio"
+						"type": "toggle"
 					},
 					{
 						"id": "quiz_redirect_url",
 						"label": "Quiz redirect URL",
-						"placeholder": "",
 						"type": "website",
 						"description": "If you want to automatically redirect to another page on quiz completion."
 					},
@@ -463,29 +413,18 @@ class _hdq_quiz
 						"id": "quiz_redirect_delay",
 						"label": "Quiz redirect delay",
 						"default": "0",
-						"tooltip": "",
 						"description": "How many seconds to wait after results to redirect.",
-						"placeholder": "",
-						"attributes": [
-							{
-								"name": "min",
-								"value": 0
-							},
-							{
-								"name": "max",
-								"value": 100
-							}
-						],
-						"prefix": "",
+						"min": 0,
+						"max": 100,
 						"postfix": "seconds",
-						"type": "integer"
-					},					
+						"type": "integer",
+						"conditions": [{ "field": "quiz_redirect_url", "operator": "not_empty" }]
+					},
 					{
 						"id": "rename_quiz",
 						"label": "Rename quiz",
 						"required": true,
-						"default": "' . esc_attr(trim($this->quiz_name)) . '",					
-						"placeholder": "",
+						"default": "' . esc_attr(trim($this->quiz_name)) . '",
 						"type": "text"
 					}
 				]
@@ -495,6 +434,9 @@ class _hdq_quiz
 ]
 ';
 		$data = json_decode($fields, true);
+		if ($data === null) {
+			$data = json_decode('[{"label": "Error", "id": "Error", "children": [{"type": "content", "content": "There was an issue decoding the JSON string for the quiz fields."}]}]', true);
+		}
 		$fields = array();
 		foreach ($data as $k => $tab) {
 			$fields[$tab["id"]] = $tab;
@@ -507,12 +449,17 @@ class _hdq_quiz
 	private function get($flat)
 	{
 		$data = get_term_meta($this->quiz_id, "quiz_data", true);
+		// false for an invalid ID, "" for a quiz that has never been saved
+		if (!is_array($data)) {
+			$data = array();
+		}
 		$data = $this->mapOld($data);
 		$fields = new hdquiz\_hd_fields($this->fields, $data);
 		$data = $fields->get_values($flat);
 		if ($flat) {
+			$data = hdq_toggles_to_yes($data, $this->fields);
 			$data["quiz_id"] = $this->quiz_id;
-			$data["quiz_name"] = $this->term->name;
+			$data["quiz_name"] = $this->quiz_name;
 		}
 		$this->data = $data;
 	}
@@ -561,7 +508,9 @@ class _hdq_quiz
 
 	private function validateAccess()
 	{
-		if (!current_user_can("publish_posts")) {
+		// Editors and Admins (edit_others_posts) may access all quizzes.
+		// Authors (publish_posts only) must own the quiz.
+		if (!current_user_can("edit_others_posts")) {
 			// must be author. make sure Ids match
 			$author_id = intval(get_term_meta($this->quiz_id, "hdq_author_id", true));
 			$user_id = get_current_user_id();
@@ -598,10 +547,12 @@ class _hdq_quiz
 			'quiz' // the taxonomy
 		);
 
-		if ($quiz->errors) {
+		// on success wp_insert_term returns an array, so ->errors must not be read
+		// off it directly - that warning would corrupt the JSON response body
+		if (is_wp_error($quiz)) {
 			$res = new stdClass();
 			$res->status = "fail";
-			$res->message = $quiz->errors;
+			$res->message = $quiz->get_error_message();
 			return $res;
 		}
 
@@ -745,7 +696,7 @@ class _hdq_quiz
 ';
 
 		$type = '<span class = "hdq_quiz_type_tag" title = "quiz type">' . esc_attr($this->quiz_type) . '</span>';
-		$html = '<h2 id = "hdq_quiz_title">' . $this->term->name . ' ' . $type . '</h2>';
+		$html = '<h2 id = "hdq_quiz_title">' . $this->quiz_name . ' ' . $type . '</h2>';
 		$saveButtons = '<div>
 		<div id="hd_delete_quiz" class="hdq_button hdq_button_warning hd_kb" role="button" data-quiz="' . esc_attr($this->quiz_id) . '" tabindex="0" title="Delete this quiz"><span class="dashicons dashicons-trash"></span></div>
 		<a href = "#/question/' . esc_attr($this->quiz_id) . '/0" id = "hdq_add_new_quiz" class="hdq_button hd_kb" tabindex="0">' . __("Add new question", "hd-quiz") . '</a>
@@ -866,7 +817,7 @@ class _hdq_quiz
 			return $res;
 		}
 
-		$this->term = get_term($this->quiz_id, "quiz");
+		// note: the constructor already set (and normalised) $this->term
 
 		$res = $this->validateAccess();
 		if ($res !== false) {

@@ -4,10 +4,18 @@
 ------------------------------------------------------- */
 function hdq_main_page()
 {
-    wp_enqueue_style("hdfields", plugins_url('../hdfields/style.css', __FILE__), array(), HDQ_PLUGIN_VERSION);
-    wp_enqueue_script("hdfields", plugins_url('../hdfields/script.js', __FILE__), array(),  HDFIELDS_VERSION);
-    wp_enqueue_style("hdq_admin", plugins_url('../assets/admin.css', __FILE__), array(), HDQ_PLUGIN_VERSION);
-    wp_enqueue_script('hdq_admin', plugins_url('../assets/admin_bundled.js', __FILE__), array(), HDQ_PLUGIN_VERSION);
+    // the views on this page are HDFields forms rendered over AJAX, so the
+    // enqueue display() runs lands in a request with no page to print into. The
+    // library has to be put on the page from here instead
+    \hdquiz\_hd_fields::enqueue();
+
+    // NOTE: the handle is derived from the namespace of the bundled copy, so it
+    // is asked for rather than spelled out
+    $hdfields = \hdquiz\_hd_fields::handle();
+
+    wp_enqueue_style("hdq_admin", plugins_url('../assets/admin.css', __FILE__), array($hdfields), HDQ_PLUGIN_VERSION);
+    // NOTE: in the footer, because script.js is, and admin_bundled.js reads _hd
+    wp_enqueue_script('hdq_admin', plugins_url('../assets/admin_bundled.js', __FILE__), array($hdfields), HDQ_PLUGIN_VERSION, true);
     // wp_enqueue_script_module('hdq_admin', plugins_url('../assets/admin.js', __FILE__), array(), HDQ_PLUGIN_VERSION);
 
     $hdq_version = sanitize_text_field(get_option('HDQ_PLUGIN_VERSION'));
@@ -63,7 +71,11 @@ function hdq_ssl_message()
 ------------------------------------------------------- */
 function hdq_about_settings_page()
 {
-    wp_enqueue_style("hdq_admin", plugins_url('../assets/admin.css', __FILE__), array(), HDQ_PLUGIN_VERSION);
+    // display() enqueues this too, but only once the form is rendered, which puts
+    // the library's stylesheet after admin.css. Asked for up front so the cascade
+    // matches the quizzes page: HDFields first, admin.css over top of it
+    \hdquiz\_hd_fields::enqueue();
+    wp_enqueue_style("hdq_admin", plugins_url('../assets/admin.css', __FILE__), array(\hdquiz\_hd_fields::handle()), HDQ_PLUGIN_VERSION);
     $settings = new _hdq_settings();
 ?>
     <div id="hdq_wrapper">
@@ -288,7 +300,7 @@ function hdq_tools_csv_importer()
             <p><strong>This tool is ONLY for General/Scored quizzes</strong>. It is not compatible with the new Personality quiz type.</p>
 
             <div class="hdq_highlight_field">
-                <h2>Instructions <a href="https://hdplugins.com/learn/hd-quiz/hd-quiz-documentation/?utm_source=HDQSettingsPage#hd_i-have-a-problem-with-the-csv-importer" style="font-size: 16px;" class="hdq_button hdq_button_secondary" role="button" target="_blank">DOCUMENTATION</a></h2>
+                <h2>Instructions <a href="https://hdplugins.com/learn/hd-quiz/hd-quiz-documentation/?utm_source=HDQSettingsPage#i-have-a-problem-with-the-csv-importer" style="font-size: 16px;" class="hdq_button hdq_button_secondary" role="button" target="_blank">DOCUMENTATION</a></h2>
                 <p>Fields should use a comma <code>,</code> as a delimiter and strings should be enacpulated in double quotes <code>"</code> if the string contains a comma.</p>
                 <p>
                     <strong>Fields: </strong> <code>Quiz Name</code>, <code>Question Title</code>, <code>Answer 1</code>,

@@ -37,6 +37,13 @@ $data["wp_paginate"] = false;
 if ($data["quiz"]["quiz_type"] === "general") {
     $data = hdq_do_general_before($data);
 } elseif ($data["quiz"]["quiz_type"] === "personality") {
+    // A personality quiz with no outcomes has nothing to score against
+    if (empty($data["quiz"]["personality_results"])) {
+        if (current_user_can("edit_posts")) {
+            echo '<p>HD Quiz: this personality quiz has no outcomes yet. Edit the quiz settings to add at least one outcome. <small>(only logged in editors can see this message)</small></p>';
+        }
+        return;
+    }
     $data = hdq_do_personality_before($data);
 } else {
     echo 'HD Quiz: Question type ' . $data["quiz"]["quiz_type"] . ' template not found.';
@@ -49,10 +56,11 @@ if ($data["settings"]["adset_code"] !== "") {
     $data["adcode"] = apply_filters("hdq_content", htmlspecialchars_decode($data["settings"]["adset_code"]));
 }
 
-if ($data["settings"]["secure_mode"] === "yes") {
-    define('HDQ_SECURE_ANSWERS', true);
-} else {
-    define('HDQ_SECURE_ANSWERS', false);
+// The shortcode can run more than once per request. A second define() would
+// emit "Constant already defined" straight into the page markup, so guard it.
+// Read this through hdq_secure_answers() rather than the constant directly.
+if (!defined('HDQ_SECURE_ANSWERS')) {
+    define('HDQ_SECURE_ANSWERS', $data["settings"]["secure_mode"] === "yes");
 }
 
 $hdq_local_vars = hdq_get_local_vars($data["quiz"], $data["settings"]);
