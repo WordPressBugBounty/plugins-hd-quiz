@@ -89,7 +89,7 @@ function hdq_disable_redirect_canonical($redirect_url)
 {
     global $post;
     if (!isset($post->post_content)) {
-        return;
+        return $redirect_url;
     }
     if (has_shortcode($post->post_content, 'hdquiz')) {
         return false;

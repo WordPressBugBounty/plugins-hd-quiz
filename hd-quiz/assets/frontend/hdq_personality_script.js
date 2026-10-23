@@ -643,7 +643,10 @@ const HDQ = {
 			HDQ.questions.showAll();
 		}
 
-		HDQ.el.getElementsByClassName("hdq_finsh_button")[0].remove();
+		if (HDQ.el.getElementsByClassName("hdq_finsh_button") && HDQ.el.getElementsByClassName("hdq_finsh_button").length > 0) {
+			HDQ.el.getElementsByClassName("hdq_finsh_button")[0].remove();
+		}
+
 		const results_el = HDQ.el.getElementsByClassName("hdq_results_wrapper")[0];
 
 		let winning_el = winner ? document.getElementById("hdq_results_" + winner) : null;
