@@ -645,8 +645,16 @@ class _hdq_quiz
 		if (isset($data["hdq_questions_list"])) {
 			$question_order = $data["hdq_questions_list"]["value"];
 			$question_order = sanitize_hdq_field_question_order($question_order);
+			// The list comes from the browser, so only reorder IDs that really are
+			// questions of this quiz. Anything else would let a quiz owner rewrite
+			// menu_order on unrelated posts and pages.
+			$quiz_question_ids = array_flip(hdq_get_quiz_question_ids($this->quiz_id));
+			$question_order = array_values(array_unique($question_order));
 			// update each question to set question menu_order
 			foreach ($question_order as $k => $question) {
+				if (!isset($quiz_question_ids[$question])) {
+					continue;
+				}
 				$post = array(
 					'ID' => $question,
 					"menu_order" => $k

@@ -151,6 +151,64 @@ function hdq_secure_answers()
     return isset($settings["secure_mode"]) && $settings["secure_mode"] === "yes";
 }
 
+/* IDs of the questions attached to a quiz
+-- Any question ID that arrives from a request has to be checked against this
+-- before it is read, graded or written to.
+-- The quiz taxonomy is hierarchical and the quiz render and admin question
+-- list both include questions of child quizzes, so this does too (the
+-- tax_query default). Otherwise a question could be shown but not gradeable.
+------------------------------------------------------- */
+function hdq_get_quiz_question_ids($quiz_id, $post_status = "any")
+{
+    $quiz_id = intval($quiz_id);
+    if ($quiz_id < 1) {
+        return array();
+    }
+
+    $ids = get_posts(array(
+        'post_type' => 'post_type_questionna',
+        'post_status' => $post_status,
+        'posts_per_page' => -1,
+        'fields' => 'ids',
+        'tax_query' => array(
+            array(
+                'taxonomy' => 'quiz',
+                'field' => 'term_id',
+                'terms' => $quiz_id,
+            )
+        )
+    ));
+    return array_map("intval", $ids);
+}
+
+/* Normalise a text-based answer for comparison
+-- Has to match what the browser does when Secure Mode is off: Unicode aware
+-- uppercase and trim, with the stored answer key HTML decoded first (the key
+-- is saved entity encoded, so "AT&T" is stored as "AT&amp;T")
+------------------------------------------------------- */
+function hdq_normalize_text_answer($value, $decode_entities = false)
+{
+    if (!is_string($value)) {
+        return "";
+    }
+    if ($decode_entities) {
+        $value = html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    }
+
+    if (function_exists("mb_strtoupper")) {
+        $value = mb_strtoupper($value, 'UTF-8');
+    } else {
+        $value = strtoupper($value);
+    }
+
+    // JS trim() also strips Unicode whitespace such as a non-breaking space
+    $trimmed = preg_replace('/^[\s\p{Z}\x{FEFF}]+|[\s\p{Z}\x{FEFF}]+$/u', '', $value);
+    if ($trimmed === null) {
+        $trimmed = trim($value); // not valid UTF-8
+    }
+    return $trimmed;
+}
+
 function hdq_get_question_order($quiz)
 {
     $question_order = "menu_order"; // default

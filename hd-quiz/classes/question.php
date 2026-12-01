@@ -186,6 +186,13 @@ class _hdq_question
 
     public function getQuestionType($question_type, $weighted)
     {
+        // this renders the admin answer editor, including the answer key
+        $res = $this->validateRequest();
+        if ($res !== false) {
+            echo json_encode($res);
+            return;
+        }
+
         $question_type = sanitize_text_field($question_type);
         $this->weighted = $weighted;
 
@@ -223,8 +230,15 @@ class _hdq_question
             die();
         }
 
-        $quiz = new _hdq_quiz($this->quiz_id, true);
-        $this->quiz = $quiz->data;
+        // Every question of a quiz shares the same quiz settings, and building
+        // them is expensive, so only do it once per request rather than once
+        // per question.
+        static $quizzes = array();
+        if (!isset($quizzes[$this->quiz_id])) {
+            $quiz = new _hdq_quiz($this->quiz_id, true);
+            $quizzes[$this->quiz_id] = $quiz->data;
+        }
+        $this->quiz = $quizzes[$this->quiz_id];
     }
 
     private function getTitle($data, $flat = false)
@@ -262,6 +276,58 @@ class _hdq_question
             }
         }
         return false;
+    }
+
+    // validateAccess() only proves the user may manage $this->quiz_id. The
+    // question_id is also user supplied, so it must be a question that actually
+    // belongs to that quiz - otherwise any post ID on the site could be passed in.
+    private function validateQuestion()
+    {
+        if ($this->question_id === 0) {
+            return false; // new question, nothing to check yet
+        }
+
+        // A question of a child quiz also counts: the quiz taxonomy is
+        // hierarchical and the admin question list shows those under the parent.
+        $valid = false;
+        if (get_post_type($this->question_id) === "post_type_questionna") {
+            $term_ids = wp_get_object_terms($this->question_id, "quiz", array("fields" => "ids"));
+            if (is_array($term_ids)) {
+                foreach ($term_ids as $term_id) {
+                    $term_id = intval($term_id);
+                    if ($term_id === $this->quiz_id || term_is_ancestor_of($this->quiz_id, $term_id, "quiz")) {
+                        $valid = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (!$valid) {
+            $res = new stdClass();
+            $res->status = "fail";
+            $res->message = "Permission denied";
+            return $res;
+        }
+        return false;
+    }
+
+    // every admin entry point must pass all three checks
+    private function validateRequest()
+    {
+        if (!hdq_user_permission()) {
+            $res = new stdClass();
+            $res->status = "fail";
+            $res->message = "Permission denied";
+            return $res;
+        }
+
+        $res = $this->validateAccess();
+        if ($res !== false) {
+            return $res;
+        }
+
+        return $this->validateQuestion();
     }
 
     private function get($flat)
@@ -391,6 +457,18 @@ class _hdq_question
             return $res;
         }
 
+        $res = $this->validateQuestion();
+        if ($res !== false) {
+            return $res;
+        }
+
+        if ($this->question_id === 0) {
+            $res = new stdClass();
+            $res->status = "fail";
+            $res->message = "No question to delete";
+            return $res;
+        }
+
         $res = new stdClass();
         $res->status = "fail";
 
@@ -422,6 +500,10 @@ class _hdq_question
             return $res;
         }
 
+        $res = $this->validateQuestion();
+        if ($res !== false) {
+            return $res;
+        }
 
         if ($this->question_id === 0) {
             return $this->create($data);
@@ -601,6 +683,11 @@ class _hdq_question
         }
 
         $res = $this->validateAccess();
+        if ($res !== false) {
+            return $res;
+        }
+
+        $res = $this->validateQuestion();
         if ($res !== false) {
             return $res;
         }

@@ -2,8 +2,8 @@
 Contributors: Harmonic_Design, HarmonicDesign
 Tags: quiz, quizzes, quiz maker, exam
 Requires at least: 6.0
-Tested up to: 7.1
-Stable tag: 2.2.3
+Tested up to: 7.2
+Stable tag: 2.2.4
 Requires PHP: 7.0
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
@@ -454,10 +454,7 @@ Massive rewrite of almost the entire plugin. Please do not hesitate to ask for s
 * These options are global options and can be found under HD Quiz -> About / Options
 
 == Upgrade Notice ==
-= 2.2.3 =
-* Many improvements, especially to Personality Type quizzes
-* [feature] Personality Type quizzes => Percent Match
-* Better PHP8+ compatibility
-* Updated HDFields
-* Fixed "Show results as percentage" setting
-* Tons of minor, but meaningful UI refinements and improvements
+= 2.2.4 =
+* Performance and security improvements
+* Minor bug fixes
+* Fix for Enhanced Share feature

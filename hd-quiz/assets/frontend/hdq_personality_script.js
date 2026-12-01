@@ -1,22 +1,17 @@
-// hdq_kb events
 const HDQ = {
 	VARS: {},
 	init: async function () {
 		console.log("HD Quiz v" + HDQ_VERSION + " init [personality]");
 		HDQ.VARS = HDQ_DATA;
-
+		HDQ.VARS.quiz.nonce = null;
 		HDQ.el = document.getElementsByClassName("hdq_quiz_wrapper")[0];
-
-		// submitAction() sends this along so addon hooks can verify the request.
-		// Nothing here consumes it before the finish button is clicked, so unlike
-		// the general script's secure mode there is no reason to block on it.
-		HDQ.nonce();
 
 		let init_actions = HDQ.VARS.hdq_init;
 		if (typeof init_actions != "undefined" && init_actions != null) {
 			for (let i = 0; i < init_actions.length; i++) {
 				console.log(init_actions[i]);
 				if (typeof window[init_actions[i]] === "function") {
+					await HDQ.nonce(); // addon init functions may need to contact the server
 					await window[init_actions[i]]();
 				}
 			}
@@ -32,20 +27,37 @@ const HDQ = {
 		HDQ.paginate.init();
 		HDQ.kb();
 	},
-	nonce: async function () {
-		try {
-			const nonce = await fetch(HDQ.VARS.quiz.ajax_url, {
-				method: "POST",
-				credentials: "same-origin",
-				body: new URLSearchParams({
-					action: "hdq_get_quiz_nonce",
-				}),
-			});
-			const res = await nonce.json();
-			HDQ.VARS.quiz.nonce = res.data.nonce;
-		} catch (e) {
-			console.error("HD Quiz: could not fetch a nonce", e);
+	_noncePromise: null,
+	nonce: function () {
+		if (HDQ.VARS.quiz.nonce !== null) {
+			return Promise.resolve();
 		}
+		if (HDQ._noncePromise !== null) {
+			return HDQ._noncePromise;
+		}
+
+		HDQ._noncePromise = (async function () {
+			try {
+				const nonce = await fetch(HDQ.VARS.quiz.ajax_url, {
+					method: "POST",
+					credentials: "same-origin",
+					body: new URLSearchParams({
+						action: "hdq_get_quiz_nonce",
+					}),
+				});
+				const res = await nonce.json();
+				if (res && res.data && typeof res.data.nonce === "string" && res.data.nonce !== "") {
+					HDQ.VARS.quiz.nonce = res.data.nonce;
+				} else {
+					console.error("HD Quiz: nonce response was not valid", res);
+				}
+			} catch (e) {
+				console.error("HD Quiz: could not fetch a nonce", e);
+			} finally {
+				HDQ._noncePromise = null; // a failed fetch can be retried by the next caller
+			}
+		})();
+		return HDQ._noncePromise;
 	},
 	kb: function () {
 		const items = document.getElementsByClassName("hdq_kb");
@@ -520,7 +532,7 @@ const HDQ = {
 	},
 	submitAction: async function (action) {
 		console.log("onSumbit action: " + action);
-
+		await HDQ.nonce();
 		let data = {
 			quizID: HDQ.VARS.quiz.quiz_id,
 			score: HDQ.VARS.hdq_score,
@@ -595,6 +607,7 @@ const HDQ = {
 		}
 
 		for (let i = 0; i < HDQ.VARS.hdq_before_submit.length; i++) {
+			await HDQ.nonce();
 			await HDQ.submitAction(HDQ.VARS.hdq_before_submit[i]);
 		}
 
@@ -678,6 +691,7 @@ const HDQ = {
 		}, 1200);
 
 		for (let i = 0; i < HDQ.VARS.hdq_submit.length; i++) {
+			await HDQ.nonce();
 			await HDQ.submitAction(HDQ.VARS.hdq_submit[i]);
 		}
 

@@ -112,6 +112,18 @@ add_action("wp_ajax_hdq_delete_quiz", "hdq_delete_quiz");
 
 /* Questions
 ------------------------------------------------------- */
+// The admin views render whatever comes back in "html", so a refused request
+// needs to send markup rather than an empty body or a bare message.
+function hdq_view_permission_denied()
+{
+    $res = new stdClass();
+    $res->status = "fail";
+    $res->message = "Permission denied";
+    $res->html = '<p id="hdq_about" style="text-align:center">' . esc_html__("You do not have permission to view this question.", "hd-quiz") . '</p>';
+    echo json_encode($res);
+    die();
+}
+
 function hdq_get_view_question()
 {
     hdq_validate_nonce($_POST);
@@ -120,7 +132,7 @@ function hdq_get_view_question()
     // message for a missing quiz or question before display() is ever reached,
     // which would answer "does this id exist?" for any logged in user
     if (!hdq_user_permission()) {
-        die();
+        hdq_view_permission_denied();
     }
 
     $quiz_id = 0;
@@ -133,7 +145,12 @@ function hdq_get_view_question()
     }
 
     $question = new _hdq_question($quiz_id, $question_id);
-    $question->display();
+    // display() echoes the view itself on success, and returns a fail object
+    // without printing anything when the request is refused
+    $res = $question->display();
+    if (is_object($res)) {
+        hdq_view_permission_denied();
+    }
     die();
 }
 add_action("wp_ajax_hdq_get_view_question", "hdq_get_view_question");
@@ -260,8 +277,19 @@ function hdq_grade_questions()
     $data = stripcslashes($data);
     $data = json_decode($data, true);
 
+    if (!is_array($data) || !isset($data["quiz_id"])) {
+        echo json_encode(array("success" => false, "message" => "Invalid data"));
+        die();
+    }
+
     $quiz_id = intval($data["quiz_id"]);
     $answers = isset($data["answers"]) && is_array($data["answers"]) ? $data["answers"] : array();
+
+    // checked here because building a quiz for an ID that does not exist is wasted work
+    if ($quiz_id < 1 || !term_exists($quiz_id, "quiz")) {
+        echo json_encode(array("success" => false, "message" => "Quiz not found"));
+        die();
+    }
 
     $quiz = hdq_get_quiz($quiz_id);
     if (!is_array($quiz) || empty($quiz['quiz_name'])) {
@@ -269,11 +297,22 @@ function hdq_grade_questions()
         die();
     }
 
+    // The published questions of this quiz, fetched once. Every submitted
+    // question ID is checked against this list, and each question is graded at
+    // most once, so a single request can never do more work than grading the
+    // quiz itself - no matter how many entries the caller sends.
+    $quiz_question_ids = array_flip(hdq_get_quiz_question_ids($quiz_id, "publish"));
+    $graded = array();
+
     $response = array(
         "status" => true,
         "data" => array()
     );
     foreach ($answers as $entry) {
+        if (!is_array($entry) || !isset($entry["question_id"])) {
+            echo json_encode(array("success" => false, "message" => "Invalid data"));
+            die();
+        }
         $question_id = intval($entry["question_id"]);
         $user_answer = isset($entry["selected"]) ? $entry["selected"] : null;
 
@@ -281,10 +320,16 @@ function hdq_grade_questions()
         // published. Without this check any question id on the site could be
         // graded - and, where the named quiz has the reveal feature on, have its
         // answers handed back - under a quiz the caller picked for its settings.
-        if (get_post_status($question_id) !== "publish" || !has_term($quiz_id, "quiz", $question_id)) {
+        if (!isset($quiz_question_ids[$question_id])) {
             echo json_encode(array("success" => false, "message" => "Question not found: ID " . $question_id));
             die();
         }
+
+        // a repeated question is only graded the first time it appears
+        if (isset($graded[$question_id])) {
+            continue;
+        }
+        $graded[$question_id] = true;
 
         $question = hdq_get_question($question_id, $quiz_id);
         if (!is_array($question) || empty($question['question_type'])) {
@@ -337,13 +382,14 @@ function hdq_grade_question($question_id, $question, $user_answer, $quiz)
     };
 
     if ($type === "text_based_answer") {
-        $user = is_string($user_answer) ? strtoupper(trim($user_answer)) : "";
+        $user = hdq_normalize_text_answer($user_answer);
         $result["answered"] = ($user !== "");
         $result["max"] = 1;
 
         $accepted = array();
         foreach ($question_answers as $a) {
-            $accepted[] = strtoupper(trim($a["value"]));
+            // the key is stored entity encoded, the user's answer is not
+            $accepted[] = hdq_normalize_text_answer(isset($a["value"]) ? $a["value"] : "", true);
         }
 
         $correct = 0;
@@ -367,7 +413,8 @@ function hdq_grade_question($question_id, $question, $user_answer, $quiz)
             $result["mark_text"] = ($correct === 1) ? "correct" : "wrong";
             // only reveal an accepted answer when the owner enabled the reveal feature
             if ($correct === 0 && $mark_answers && !empty($accepted)) {
-                $result["reveal_text"] = $accepted[0];
+                // the browser inserts this as HTML, so it goes back out encoded
+                $result["reveal_text"] = esc_html($accepted[0]);
             }
         }
         return $result;

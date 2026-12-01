@@ -3,6 +3,7 @@ const HDQ = {
 	init: async function () {
 		console.log("HD Quiz v" + HDQ_VERSION + " init [general]");
 		HDQ.VARS = HDQ_DATA;
+		HDQ.VARS.quiz.nonce = null;
 
 		HDQ.el = document.getElementsByClassName("hdq_quiz_wrapper")[0];
 		HDQ.VARS.timer = {
@@ -11,22 +12,12 @@ const HDQ = {
 			total: 0,
 		};
 
-		// submitAction() sends this along for addon hooks, so the nonce is always
-		// worth fetching. Only secure mode can consume it straight away though -
-		// with immediate marking, the first answer click can land before the
-		// request resolves - so that is the only case worth blocking init() for.
-		// Fetched here, ahead of the listeners below, so nothing can fire early.
-		if (HDQ.VARS.settings.secure_mode === "yes") {
-			await HDQ.nonce();
-		} else {
-			HDQ.nonce();
-		}
-
 		let init_actions = HDQ.VARS.hdq_init;
 		if (typeof init_actions != "undefined" && init_actions != null) {
 			for (let i = 0; i < init_actions.length; i++) {
 				console.log(init_actions[i]);
 				if (typeof window[init_actions[i]] === "function") {
+					await HDQ.nonce(); // addon init functions may need to contact the server
 					await window[init_actions[i]]();
 				}
 			}
@@ -47,22 +38,37 @@ const HDQ = {
 		HDQ.timer.init();
 		HDQ.kb();
 	},
-	nonce: async function () {
-		// secure mode awaits this, so a failed request must not leave init()
-		// rejected with the quiz half wired up
-		try {
-			const nonce = await fetch(HDQ.VARS.quiz.ajax_url, {
-				method: "POST",
-				credentials: "same-origin",
-				body: new URLSearchParams({
-					action: "hdq_get_quiz_nonce",
-				}),
-			});
-			const res = await nonce.json();
-			HDQ.VARS.quiz.nonce = res.data.nonce;
-		} catch (e) {
-			console.error("HD Quiz: could not fetch a nonce", e);
+	_noncePromise: null,
+	nonce: function () {
+		if (HDQ.VARS.quiz.nonce !== null) {
+			return Promise.resolve();
 		}
+		if (HDQ._noncePromise !== null) {
+			return HDQ._noncePromise;
+		}
+
+		HDQ._noncePromise = (async function () {
+			try {
+				const nonce = await fetch(HDQ.VARS.quiz.ajax_url, {
+					method: "POST",
+					credentials: "same-origin",
+					body: new URLSearchParams({
+						action: "hdq_get_quiz_nonce",
+					}),
+				});
+				const res = await nonce.json();
+				if (res && res.data && typeof res.data.nonce === "string" && res.data.nonce !== "") {
+					HDQ.VARS.quiz.nonce = res.data.nonce;
+				} else {
+					console.error("HD Quiz: nonce response was not valid", res);
+				}
+			} catch (e) {
+				console.error("HD Quiz: could not fetch a nonce", e);
+			} finally {
+				HDQ._noncePromise = null; // a failed fetch can be retried by the next caller
+			}
+		})();
+		return HDQ._noncePromise;
 	},
 	kb: function () {
 		const items = document.getElementsByClassName("hdq_kb");
@@ -391,6 +397,9 @@ const HDQ = {
 			if (submit) {
 				// quiz ended before user completed
 				el.innerText = "0";
+				// remembered so that a retry after a failed grade is still treated
+				// as a timed out quiz
+				HDQ.VARS.timer.expired = true;
 				HDQ.submit();
 			}
 		},
@@ -435,7 +444,7 @@ const HDQ = {
 					if (input) {
 						if (result.mark_text === "wrong") {
 							input.parentElement.classList.add("hdq_wrong");
-							if (result.reveal_text) {
+							if (result.reveal_text && !input.parentElement.querySelector(".hdq_answered")) {
 								input.insertAdjacentHTML("afterend", `<span class = " hdq_correct_not_selected hdq_answered">${result.reveal_text}</span>`);
 							}
 						} else if (result.mark_text === "correct") {
@@ -481,6 +490,14 @@ const HDQ = {
 			}
 
 			return score;
+		},
+		// secure-mode: grade a single question on the server and mark it.
+		// The answer is read when this is called, not when the server replies.
+		gradeSecure: async function (question) {
+			const results = await HDQ.gradeQuestions([question]);
+			const result = results ? results[0] : null;
+			HDQ.questions.markSecure(question, result);
+			return result;
 		},
 		showAll: function () {
 			const questions = HDQ.el.getElementsByClassName("hdq_question");
@@ -631,10 +648,18 @@ const HDQ = {
 					answers[i].checked = false;
 				}
 				answer.checked = true;
+				const per_question = HDQ.VARS.timer.active && HDQ.VARS.quiz.timer_per_question === "yes";
+
 				if (HDQ.VARS.quiz.immediately_mark_answers === "yes") {
 					if (HDQ.VARS.settings.secure_mode === "yes") {
-						const results = await HDQ.gradeQuestions([question]);
-						HDQ.questions.markSecure(question, results[0]);
+						// With a timer per question the quiz moves on straight away and
+						// the marks are applied whenever the server replies. Waiting
+						// here would let this question's timer keep running during the
+						// request, and if it ran out the quiz would advance twice.
+						const grading = HDQ.questions.gradeSecure(question);
+						if (!per_question) {
+							await grading;
+						}
 					} else {
 						HDQ.questions.mark(question);
 					}
@@ -644,7 +669,7 @@ const HDQ = {
 					HDQ.questions.disable(question);
 				}
 
-				if (HDQ.VARS.timer.active && HDQ.VARS.quiz.timer_per_question === "yes") {
+				if (per_question) {
 					HDQ.questions.next();
 				}
 			},
@@ -706,7 +731,7 @@ const HDQ = {
 					// we only want to check when the current answer is incorrect
 					if (HDQ.VARS.settings.secure_mode === "yes") {
 						const results = await HDQ.gradeQuestions([question]);
-						const result = results[0];
+						const result = results ? results[0] : null;
 						const clickedId = answer.getAttribute("data-answer");
 						const clickedWrong = result && result.marks && result.marks[clickedId] === "wrong";
 						if (answer.checked && clickedWrong) {
@@ -788,7 +813,7 @@ const HDQ = {
 				let question = el.parentElement;
 				if (HDQ.VARS.settings.secure_mode === "yes") {
 					const results = await HDQ.gradeQuestions([question]);
-					HDQ.questions.markSecure(question, results[0]);
+					HDQ.questions.markSecure(question, results ? results[0] : null);
 				} else {
 					HDQ.questions.mark(question);
 				}
@@ -804,10 +829,18 @@ const HDQ = {
 				});
 			},
 			select: async function (question, answer) {
+				const per_question = HDQ.VARS.timer.active && HDQ.VARS.quiz.timer_per_question === "yes";
+
 				if (HDQ.VARS.quiz.immediately_mark_answers === "yes") {
 					if (HDQ.VARS.settings.secure_mode === "yes") {
-						const results = await HDQ.gradeQuestions([question]);
-						HDQ.questions.markSecure(question, results[0]);
+						// With a timer per question the quiz moves on straight away and
+						// the marks are applied whenever the server replies. Waiting
+						// here would let this question's timer keep running during the
+						// request, and if it ran out the quiz would advance twice.
+						const grading = HDQ.questions.gradeSecure(question);
+						if (!per_question) {
+							await grading;
+						}
 					} else {
 						HDQ.questions.mark(question);
 					}
@@ -817,7 +850,7 @@ const HDQ = {
 					HDQ.questions.disable(question);
 				}
 
-				if (HDQ.VARS.timer.active && HDQ.VARS.quiz.timer_per_question === "yes") {
+				if (per_question) {
 					HDQ.questions.next();
 				}
 			},
@@ -991,6 +1024,8 @@ const HDQ = {
 	submitAction: async function (action) {
 		console.log("onSumbit action: " + action);
 
+		await HDQ.nonce();
+
 		let data = {
 			quizID: HDQ.VARS.quiz.quiz_id,
 			score: HDQ.VARS.hdq_score,
@@ -1037,6 +1072,10 @@ const HDQ = {
 	gradeQuestions: async function (questions) {
 		// Secure mode: send the user's own answers to the server and let it grade
 		// them. The full answer key is never sent to the browser.
+		// Returns null if grading could not be completed.
+		// The answers are read first, before anything is awaited, so what gets
+		// graded is exactly what was selected at the moment this was called - a
+		// timer running out must not leave a window to keep answering.
 		let payload = [];
 		for (let i = 0; i < questions.length; i++) {
 			const question = questions[i];
@@ -1059,26 +1098,49 @@ const HDQ = {
 			payload.push({ question_id: parseInt(question.getAttribute("data-id")), selected: selected });
 		}
 
+		await HDQ.nonce();
+		if (HDQ.VARS.quiz.nonce === null) {
+			console.error("HD Quiz: unable to grade, no nonce available");
+			return null;
+		}
+
 		const formdata = new FormData();
 		formdata.append("action", "hdq_grade_questions");
 		formdata.append("data", JSON.stringify({ quiz_id: HDQ.VARS.quiz.quiz_id, answers: payload }));
 		formdata.append("nonce", HDQ.VARS.quiz.nonce);
 
-		let res = await fetch(HDQ.VARS.quiz.ajax_url, {
-			method: "POST",
-			credentials: "same-origin",
-			body: formdata,
-		});
-		res = await res.json();
-		if (!res || !res.status) {
-			console.error("Error grading quiz");
-			return [];
+		// a request that never answers would otherwise leave the quiz hanging
+		const controller = new AbortController();
+		const timeout = setTimeout(function () {
+			controller.abort();
+		}, 20000);
+
+		let res = null;
+		try {
+			res = await fetch(HDQ.VARS.quiz.ajax_url, {
+				method: "POST",
+				credentials: "same-origin",
+				body: formdata,
+				signal: controller.signal,
+			});
+			res = await res.json();
+		} catch (e) {
+			console.error("HD Quiz: error grading quiz", e);
+			return null;
+		} finally {
+			clearTimeout(timeout);
+		}
+		if (!res || !res.status || !Array.isArray(res.data)) {
+			console.error("HD Quiz: error grading quiz", res);
+			return null;
 		}
 		return res.data;
 	},
 	submit: async function () {
 		const questions = HDQ.el.getElementsByClassName("hdq_question");
-		if (HDQ.VARS.quiz.force_answers === "yes" && HDQ.VARS.quiz.timer_per_question !== "yes") {
+		// A timer running out takes priority over force answers: the quiz is over,
+		// so it is submitted with whatever has been answered.
+		if (HDQ.VARS.quiz.force_answers === "yes" && HDQ.VARS.quiz.timer_per_question !== "yes" && !HDQ.VARS.timer.expired) {
 			for (let i = 0; i < questions.length; i++) {
 				let s = HDQ.questions.mark(questions[i], false);
 				if (s !== null) {
@@ -1106,16 +1168,85 @@ const HDQ = {
 			HDQ.timer.end(false);
 		}
 
+		// secure mode: grade on the server before anything else is sent or changed,
+		// so a failed request can simply be retried with the finish button
+		let secure_results = null;
+		const grading_error = HDQ.el.getElementsByClassName("hdq_grading_error");
+		while (grading_error.length > 0) {
+			grading_error[0].remove();
+		}
+		if (HDQ.VARS.settings.secure_mode === "yes") {
+			if (HDQ.VARS.grading) {
+				return; // already waiting on the server
+			}
+			HDQ.VARS.grading = true;
+
+			// The quiz is over at this point, whether the user finished or a
+			// timer ran out, so lock the answers in. They stay locked if grading
+			// fails: what gets graded on a retry is what was submitted.
+			HDQ.questions.disableAll();
+
+			// the whole quiz still has to be graded, so do not give up on the
+			// first failed request
+			const attempts = 3;
+			for (let a = 0; a < attempts && secure_results === null; a++) {
+				if (a > 0) {
+					await new Promise(function (resolve) {
+						setTimeout(resolve, a * 1500);
+					});
+				}
+				secure_results = await HDQ.gradeQuestions(questions);
+			}
+			HDQ.VARS.grading = false;
+
+			if (secure_results === null) {
+				const finish_el = HDQ.el.getElementsByClassName("hdq_finish")[0];
+				let retry = "";
+				if (finish_el.getElementsByClassName("hdq_finsh_button").length > 0) {
+					// the finish button may never have been shown (timer ran out part
+					// way through, or timer-per-question)
+					finish_el.classList.remove("hdq_hidden");
+					finish_el.style.display = "block";
+				} else {
+					// an addon removed the finish button (Save Results Pro does when
+					// its form sits before the results), so the message has to
+					// carry its own way to try again
+					const label = HDQ.VARS.settings.translate_finish || "Try again";
+					retry = `<div class = "hdq_button hdq_kb hdq_grading_retry" role = "button" tabindex = "0">${label}</div>`;
+				}
+				finish_el.insertAdjacentHTML("beforebegin", `<div class = "hdq_grading_error" role = "alert" style = "text-align: center"><p>Unable to grade your quiz. Please check your connection and try again.</p>${retry}</div>`);
+				const error_el = HDQ.el.getElementsByClassName("hdq_grading_error")[0];
+				const retry_el = error_el.getElementsByClassName("hdq_grading_retry")[0];
+				if (retry_el) {
+					retry_el.addEventListener("click", function () {
+						HDQ.submit();
+					});
+					retry_el.addEventListener("keyup", function (ev) {
+						if (ev.which == 32) {
+							this.click();
+						}
+					});
+				}
+				error_el.scrollIntoView({
+					behavior: "smooth",
+					block: "center",
+					inline: "nearest",
+				});
+				return;
+			}
+		}
+
 		HDQ.paginate.removeAll();
 
 		for (let i = 0; i < HDQ.VARS.hdq_before_submit.length; i++) {
+			await HDQ.nonce();
 			await HDQ.submitAction(HDQ.VARS.hdq_before_submit[i]);
 		}
 
 		let score = [0, 0]; // x / y
 		if (HDQ.VARS.settings.secure_mode === "yes") {
-			// secure mode: grade every question on the server, then apply marks
-			const results = await HDQ.gradeQuestions(questions);
+			// secure mode: apply the marks the server returned
+			const results = secure_results;
 			let byId = {};
 			for (let i = 0; i < results.length; i++) {
 				byId[results[i].question_id] = results[i];
@@ -1184,6 +1315,7 @@ const HDQ = {
 		HDQ.el.getElementsByClassName("hdq_loading_bar")[0].classList.add("hdq_animate");
 
 		for (let i = 0; i < HDQ.VARS.hdq_submit.length; i++) {
+			await HDQ.nonce();
 			await HDQ.submitAction(HDQ.VARS.hdq_submit[i]);
 		}
 
